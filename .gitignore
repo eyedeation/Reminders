@@ -1,0 +1,16 @@
+# Built for Netlify Drop - made from the files here, so not kept in Git
+Netlify-upload.zip
+*.zip
+*.new
+
+# Windows clutter
+Thumbs.db
+desktop.ini
+
+# Android build output
+android-sms-gateway/.gradle/
+android-sms-gateway/build/
+android-sms-gateway/app/build/
+android-sms-gateway/local.properties
+android-sms-gateway/.idea/
+*.apk

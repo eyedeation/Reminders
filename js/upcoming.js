@@ -1,0 +1,89 @@
+// ============================================================================
+//  "Due soon": every active reminder due in the next few weeks, and whether
+//  its message has gone yet.
+// ============================================================================
+import * as api from './api.js';
+import { S } from './state.js';
+import { h, clear, showError, store, niceDate, niceTime, addDays, daysBetween, repeatText, clientName } from './ui.js';
+
+const RANGES = [[14, 'Next 2 weeks'], [30, 'Next 30 days'], [60, 'Next 2 months'], [90, 'Next 3 months'], [365, 'Next 12 months']];
+
+/** Where a reminder is up to: sent, sending today, or the day it will be sent. */
+export function sendState(r, today) {
+    const sendOn = addDays(r.due_on, -r.notify_days_before);
+    if (r.last_sent_due === r.due_on) return { cls: 'sent', text: 'Issued' + (r.last_sent_at ? ' ' + niceTime(r.last_sent_at) : '') };
+    if (sendOn <= today) return { cls: 'due', text: 'Sending today' };
+    return { cls: 'later', text: 'Sends ' + niceDate(sendOn) };
+}
+
+export async function show(box) {
+    const today = S.today();
+    let days = store.get('upcomingDays', 30);
+    const list = h('div');
+    const status = h('div.statusrow');
+    const range = h('select.input.short', { onchange: e => { days = Number(e.target.value); store.set('upcomingDays', days); load(); } },
+        RANGES.map(([d, t]) => h('option', { value: d, selected: d === days }, t)));
+
+    clear(box,
+        h('div.screen-head', h('h1', 'Due soon'),
+            h('div.actions', range,
+                h('button.btn', { onclick: async () => { await S.checkAndSend(false); load(); } }, 'Check & send now'),
+                h('a.btn.primary', { href: '#clients/new' }, '+ New client'))),
+        status, list);
+
+    S.on('messages', () => drawStatus());
+    load();
+
+    async function load() {
+        clear(list, h('p.empty', 'Loading...'));
+        drawStatus();
+        let rows;
+        try { rows = await api.upcoming(S.practice.id, today, addDays(today, days)); } catch (e) { showError(e); return; }
+        if (!rows.length) {
+            clear(list, h('div.emptybox', h('p', 'No reminders are due in this period.'),
+                h('p.help', 'Open a client and use "+ Add reminder" to set one up.')));
+            return;
+        }
+        let lastMonth = '';
+        clear(list, h('table.grid.big',
+            h('tr', h('th', 'Due'), h('th', 'Client'), h('th', 'Reminder'), h('th.hide-sm', 'Repeats'), h('th', 'Message')),
+            rows.map(r => {
+                const month = new Date(r.due_on + 'T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+                const st = sendState(r, today);
+                const left = daysBetween(today, r.due_on);
+                const head = month !== lastMonth ? h('tr.month', h('td', { colSpan: 5 }, (lastMonth = month))) : null;
+                return [head, h('tr.link', { onclick: () => { location.hash = '#clients/' + r.client_id; } },
+                    h('td', h('b', niceDate(r.due_on)), h('div.sub', left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`)),
+                    h('td', clientName(r.rm_clients), h('div.sub', contactText(r.rm_clients, r.channel))),
+                    h('td', r.reminder_type || 'Reminder', r.about ? h('div.sub', 'for ' + r.about) : null),
+                    h('td.hide-sm', repeatText(r)),
+                    h('td', h('span.state.' + st.cls, st.text)))];
+            })));
+    }
+
+    async function drawStatus() {
+        let c = S.counts;
+        try { c = await api.messageCounts(S.practice.id); } catch { /* keep the last */ }
+        const seen = S.practice.sms_seen_at;
+        const phoneOk = seen && (Date.now() - new Date(seen)) < 30 * 60000;
+        clear(status,
+            h('a.stat', { href: '#outbox' }, h('b', String(c.waiting)), ' waiting to go'),
+            c.problems ? h('a.stat.bad', { href: '#outbox' }, h('b', String(c.problems)), ' not sent - check the Outbox') : null,
+            h('span.stat' + (phoneOk ? '' : '.warn'), { title: 'The Android phone that sends the texts' },
+                S.practice.sms_key_hash
+                    ? (phoneOk ? 'Text phone connected' : 'Text phone last seen ' + (seen ? niceTime(seen) : 'never'))
+                    : 'Texts: no phone set up yet' + (S.role === 'admin' ? ' (Settings)' : '')));
+    }
+}
+
+/** "E-mail and text", "E-mail only (no mobile)" ... for a client and a reminder's channel. */
+export function contactText(c, channel = 'client') {
+    if (!c) return '';
+    const ch = channel === 'client' ? c.contact_by : channel;
+    if (ch === 'none') return 'No reminders wanted';
+    const e = ch === 'email' || ch === 'both', t = ch === 'sms' || ch === 'both';
+    const parts = [];
+    if (e) parts.push(c.email ? 'E-mail' : 'E-mail (no address!)');
+    if (t) parts.push(c.phone ? 'Text' : 'Text (no mobile!)');
+    return parts.join(' + ');
+}

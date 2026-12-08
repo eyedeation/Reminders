@@ -1,0 +1,12 @@
+{
+    "name": "Reminders by EyeDeation",
+    "short_name": "Reminders",
+    "start_url": "./index.html",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#f0f2f5",
+    "theme_color": "#14213d",
+    "icons": [
+        { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    ]
+}

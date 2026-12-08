@@ -1,0 +1,8 @@
+# Supabase CLI settings for the Reminders app's Edge Function.
+# (Only needed if you deploy with the Supabase CLI: `supabase functions deploy reminders-send`.)
+project_id = "qbofismwnhpugckwelir"
+
+[functions.reminders-send]
+# The 15-minute schedule has no Supabase login, so the gateway must not demand one.
+# The function checks the secret (schedule) or the person's login (app) itself.
+verify_jwt = false
