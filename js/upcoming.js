@@ -4,7 +4,7 @@
 // ============================================================================
 import * as api from './api.js';
 import { S } from './state.js';
-import { h, clear, showError, store, niceDate, niceTime, addDays, daysBetween, repeatText, clientName } from './ui.js';
+import { h, clear, showError, store, niceDate, niceTime, addDays, daysBetween, repeatText, clientName, clock } from './ui.js';
 
 const RANGES = [[14, 'Next 2 weeks'], [30, 'Next 30 days'], [60, 'Next 2 months'], [90, 'Next 3 months'], [365, 'Next 12 months']];
 
@@ -53,10 +53,11 @@ export async function show(box) {
                 const left = daysBetween(today, r.due_on);
                 const head = month !== lastMonth ? h('tr.month', h('td', { colSpan: 5 }, (lastMonth = month))) : null;
                 return [head, h('tr.link', { onclick: () => { location.hash = '#clients/' + r.client_id; } },
-                    h('td', h('b', niceDate(r.due_on)), h('div.sub', left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`)),
+                    h('td', h('b', niceDate(r.due_on)), r.due_time ? h('div', clock(r.due_time)) : null,
+                        h('div.sub', left === 0 ? 'today' : left === 1 ? 'tomorrow' : `in ${left} days`)),
                     h('td', clientName(r.rm_clients), h('div.sub', contactText(r.rm_clients, r.channel))),
                     h('td', r.reminder_type || 'Reminder', r.about ? h('div.sub', 'for ' + r.about) : null),
-                    h('td.hide-sm', repeatText(r)),
+                    h('td.hide-sm', r.due_time ? 'Appointment' : repeatText(r)),
                     h('td', h('span.state.' + st.cls, st.text)))];
             })));
     }

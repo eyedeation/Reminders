@@ -152,6 +152,16 @@ export function niceTime(ts) {
     return new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/** '14:30:00' -> '2:30pm' (as the messages show it). */
+export function clock(t) {
+    if (!t) return '';
+    const [hh, mm] = String(t).split(':').map(Number);
+    return `${hh % 12 || 12}:${String(mm).padStart(2, '0')}${hh < 12 ? 'am' : 'pm'}`;
+}
+
+/** 'Check-up' -> 'check-up' for the middle of a sentence (names like 'MOT' are left alone), as {type} does. */
+export const midType = t => /^[A-Z][a-z]/.test(t || '') ? t[0].toLowerCase() + t.slice(1) : (t || '');
+
 export const UNIT = { day: ['day', 'days'], week: ['week', 'weeks'], month: ['month', 'months'], year: ['year', 'years'] };
 export const repeatText = r => !r.repeat_every ? 'One-off'
     : r.repeat_every === 1 ? 'Every ' + UNIT[r.repeat_unit][0] : `Every ${r.repeat_every} ${UNIT[r.repeat_unit][1]}`;

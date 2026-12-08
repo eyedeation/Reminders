@@ -5,8 +5,8 @@
 import * as api from './api.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { S } from './state.js';
-import { h, clear, toast, showError, modal, confirmBox, promptBox, niceTime, repeatText, UNIT } from './ui.js';
-import { normType, STARTER_SETS } from './types.js';
+import { h, clear, toast, showError, modal, confirmBox, promptBox, niceTime, repeatText, UNIT, midType } from './ui.js';
+import { normType, STARTER_SETS, APPT_DEFAULTS } from './types.js';
 
 // The standard wording - the same as _rm_default() in supabase/001_reminders.sql.
 export const DEFAULTS = {
@@ -16,27 +16,31 @@ export const DEFAULTS = {
 };
 const PLACEHOLDERS = [
     ['{first_name}', 'Ann'], ['{last_name}', 'Smith'], ['{full_name}', 'Ann Smith'], ['{title}', 'Mrs'],
-    ['{type}', 'the kind of reminder, e.g. Check-up'], ['{for}', ' for Rex (only if "Who or what it\'s for" is filled in)'],
+    ['{type}', 'the kind of reminder, e.g. check-up (small first letter)'], ['{Type}', 'the kind of reminder as typed, e.g. Check-up - for the start of a sentence'],
+    ['{time}', 'the appointment time, e.g. 2:30pm (empty for "please book" reminders)'], ['{at_time}', '" at 2:30pm" (empty when there is no time)'],
+    ['{for}', ' for Rex (only if "Who or what it\'s for" is filled in)'],
     ['{about}', 'just the "Who or what it\'s for" text, e.g. Rex'], ['{due_date}', 'Monday 14 June 2027'],
     ['{due_short}', '14/06/2027'], ['{practice}', 'the practice name'], ['{practice_phone}', 'the practice phone'],
     ['{practice_email}', 'the practice e-mail'],
 ];
 
 /** Fill in the wording with an example client, as the database does. */
-function sample(text, typeName) {
+function sample(text, typeName, appt = false) {
     const s = S.practice.settings || {};
+    const tn = typeName || ((S.types()[0] || {}).name || 'Check-up');
     const v = { '{first_name}': 'Ann', '{last_name}': 'Smith', '{full_name}': 'Ann Smith', '{title}': 'Mrs',
-        '{type}': typeName || ((S.types()[0] || {}).name || 'Check-up'),
+        '{type}': midType(tn), '{Type}': tn, '{time}': appt ? '2:30pm' : '', '{at_time}': appt ? ' at 2:30pm' : '',
         '{for}': '', '{about}': 'Rex', '{due_date}': 'Monday 14 June 2027', '{due_short}': '14/06/2027',
         '{practice}': s.displayName || S.practice.name, '{practice_phone}': s.phone || '', '{practice_email}': s.replyTo || '' };
-    return text.replace(/\{[a-z_]+\}/g, k => (k in v ? v[k] : k));
+    return text.replace(/\{[A-Za-z_]+\}/g, k => (k in v ? v[k] : k));
 }
 
 const smsParts = n => n <= 160 ? 1 : Math.ceil(n / 153);
 const phList = () => PLACEHOLDERS.map(([k, d]) => h('span.ph', { title: d }, k));
 
 /** "Every 6 months · 14 days before" for a kind of reminder. */
-const kindSummary = k => repeatText({ repeat_every: k.every, repeat_unit: k.unit }) + ` · sent ${k.daysBefore} day${k.daysBefore === 1 ? '' : 's'} before`;
+const kindSummary = k => (k.purpose === 'appointment' ? 'Booked appointment (with a time)' : 'Please book · ' + repeatText({ repeat_every: k.every, repeat_unit: k.unit }))
+    + ` · sent ${k.daysBefore} day${k.daysBefore === 1 ? '' : 's'} before`;
 
 // ---------------------------------------------------------------- settings
 
@@ -52,6 +56,8 @@ export async function show(box) {
     try { zones = Intl.supportedValuesOf('timeZone'); } catch { /* old browser */ }
     const tz = h('select.input', zones.map(z => h('option', { value: z, selected: z === (s.timeZone || 'Europe/London') }, z.replace(/_/g, ' '))));
     const days = inp(s.defaultDaysBefore ?? 14, { type: 'number', min: 0, max: 365, class: 'tiny' });
+    const sendHour = h('select.input.short', Array.from({ length: 16 }, (_, i) => i + 6).map(hr =>
+        h('option', { value: hr, selected: Number(s.sendHour ?? 9) === hr }, `${hr % 12 || 12}${hr < 12 ? 'am' : 'pm'}`)));
     const subj = inp(s.emailSubject || DEFAULTS.emailSubject);
     const body = h('textarea.input', { rows: 9, value: s.emailBody || DEFAULTS.emailBody });
     const sms = h('textarea.input', { rows: 3, value: s.smsBody || DEFAULTS.smsBody });
@@ -70,7 +76,7 @@ export async function show(box) {
         smsLen.textContent = `About ${t.length} characters - ${smsParts(t.length)} text${smsParts(t.length) === 1 ? '' : 's'} per reminder (names and dates vary).`;
     };
     for (const el of [subj, body, sms, displayName, phone]) el.addEventListener('input', preview);
-    for (const el of [name, displayName, phone, replyTo, tz, days, subj, body, sms]) el.addEventListener('input', changed);
+    for (const el of [name, displayName, phone, replyTo, tz, days, sendHour, subj, body, sms]) el.addEventListener('input', changed);
 
     const smsBox = h('div');
     clear(box,
@@ -89,9 +95,13 @@ export async function show(box) {
             h('p.help', 'Each kind has its own repeat and notice period, and can have its own wording. ',
                 'Choosing a kind when adding a reminder fills these in (they can still be changed for one client).'),
             kindsBox,
-            h('label.field', h('span.lbl', 'For anything else, send the reminder'), h('div.inline', days, ' days before it is due'))),
+            h('div.form',
+                h('label.field', h('span.lbl', 'For anything else, send the reminder'), h('div.inline', days, ' days before it is due')),
+                h('label.field', h('span.lbl', 'Send automatic reminders from'), h('div.inline', sendHour, ' each day')))),
         h('div.panel', h('h2', 'Standard wording'),
-            h('p.help', 'Used for every kind of reminder that has no wording of its own. These words are filled in for each client: ',
+            h('p.help', 'Used for every "please book" kind of reminder that has no wording of its own. ',
+                '(Booked appointments without their own wording use built-in appointment wording - change it on the kind.) ',
+                'These words are filled in for each client: ',
                 phList(), ' (point at one to see what it becomes).'),
             h('div.two',
                 h('div', h('label.lbl', 'E-mail subject'), subj, h('label.lbl', 'E-mail'), body,
@@ -112,7 +122,8 @@ export async function show(box) {
             kinds.map((k, i) => h('tr',
                 h('td', h('b', k.name)),
                 h('td', kindSummary(k)),
-                h('td', k.emailSubject || k.emailBody || k.smsBody ? h('span.state.sent', 'Own wording') : h('span.sub', 'Standard wording')),
+                h('td', k.emailSubject || k.emailBody || k.smsBody ? h('span.state.sent', 'Own wording')
+                    : h('span.sub', k.purpose === 'appointment' ? 'Appointment wording' : 'Standard wording')),
                 h('td.right',
                     h('button.btn.small', { title: 'Move up', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
                     h('button.btn.small', { title: 'Move down', disabled: i === kinds.length - 1, onclick: () => move(i, 1) }, '↓'),
@@ -130,31 +141,42 @@ export async function show(box) {
     async function kindDialog(i) {
         const k = i === null ? normType({ name: '', every: 6, unit: 'month' }, Number(days.value) || 14) : kinds[i];
         const kName = h('input.input', { value: k.name, placeholder: 'e.g. Check-up', autofocus: true });
+        const purpose = h('select.input', h('option', { value: 'recall' }, 'Ask them to book (e.g. a check-up is due)'),
+            h('option', { value: 'appointment' }, 'Remind them of a booked appointment (date and time)'));
+        purpose.value = k.purpose;
+        const repeatField = h('label.field.wide');
         const repeats = h('select.input.short', h('option', { value: '' }, 'Just once'), h('option', { value: 'yes' }, 'Repeats every'));
         repeats.value = k.every ? 'yes' : '';
         const every = h('input.input.tiny', { type: 'number', min: 1, max: 120, value: k.every || 6 });
         const unit = h('select.input.short', Object.entries(UNIT).map(([u, [, pl]]) => h('option', { value: u, selected: (k.unit || 'month') === u }, pl)));
         const repeatRow = h('span.inline', every, unit);
+        repeatField.append(h('span.lbl', 'Repeats'), h('div.inline', repeats, repeatRow));
         const before = h('input.input.tiny', { type: 'number', min: 0, max: 365, value: k.daysBefore });
         const kSubj = h('input.input', { value: k.emailSubject, placeholder: 'empty = standard wording' });
         const kBody = h('textarea.input', { rows: 6, value: k.emailBody, placeholder: 'empty = standard wording' });
         const kSms = h('textarea.input', { rows: 3, value: k.smsBody, placeholder: 'empty = standard wording' });
         const prev = h('div.preview');
         const draw = () => {
+            const appt = purpose.value === 'appointment';
+            repeatField.hidden = appt;
             repeatRow.hidden = repeats.value !== 'yes';
-            const nm = kName.value.trim() || 'Check-up';
-            clear(prev, h('b', sample(kSubj.value || subj.value, nm)), h('pre.msgbody', sample(kBody.value || body.value, nm)),
-                h('hr'), h('pre.msgbody', sample(kSms.value || sms.value, nm)));
+            const nm = kName.value.trim() || (appt ? 'Appointment' : 'Check-up');
+            const std = appt ? APPT_DEFAULTS : { emailSubject: subj.value, emailBody: body.value, smsBody: sms.value };
+            for (const el of [kSubj, kBody, kSms])
+                el.placeholder = 'empty = ' + (appt ? 'appointment' : 'standard') + ' wording';
+            clear(prev, h('b', sample(kSubj.value || std.emailSubject, nm, appt)), h('pre.msgbody', sample(kBody.value || std.emailBody, nm, appt)),
+                h('hr'), h('pre.msgbody', sample(kSms.value || std.smsBody, nm, appt)));
         };
-        for (const el of [kName, repeats, kSubj, kBody, kSms]) el.addEventListener('input', draw);
+        for (const el of [kName, purpose, repeats, kSubj, kBody, kSms]) el.addEventListener('input', draw);
         draw();
         const ok = await modal(i === null ? 'New kind of reminder' : 'Kind of reminder: ' + k.name, [
             h('div.form',
                 h('label.field', h('span.lbl', 'Name'), kName),
-                h('label.field.wide', h('span.lbl', 'Repeats'), h('div.inline', repeats, repeatRow)),
+                h('label.field.wide', h('span.lbl', 'What it is for'), purpose),
+                repeatField,
                 h('label.field.wide', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before it is due'))),
             h('h3.minor', 'Own wording (optional)'),
-            h('p.help', 'Leave these empty to use the standard wording. Words you can use: ', phList()),
+            h('p.help', 'Leave these empty to use the standard wording (or, for booked appointments, the appointment wording). Words you can use: ', phList()),
             h('div.two',
                 h('div', h('label.lbl', 'E-mail subject'), kSubj, h('label.lbl', 'E-mail'), kBody, h('label.lbl', 'Text message'), kSms),
                 h('div', h('label.lbl', 'Example'), prev)),
@@ -165,7 +187,9 @@ export async function show(box) {
             return true;
         } }], { wide: true }).done;
         if (!ok) return;
-        const nk = normType({ name: kName.value.trim(), every: repeats.value ? every.value : null, unit: repeats.value ? unit.value : null,
+        const appt = purpose.value === 'appointment';
+        const nk = normType({ name: kName.value.trim(), purpose: purpose.value,
+            every: !appt && repeats.value ? every.value : null, unit: !appt && repeats.value ? unit.value : null,
             daysBefore: before.value, emailSubject: kSubj.value.trim(), emailBody: kBody.value.trim(), smsBody: kSms.value.trim() });
         if (i === null) kinds.push(nk); else kinds[i] = nk;
         drawKinds(); changed();
@@ -201,6 +225,7 @@ export async function show(box) {
             ...s, displayName: displayName.value.trim(), phone: phone.value.trim(), replyTo: replyTo.value.trim(), timeZone: tz.value,
             reminderTypes: kinds,
             defaultDaysBefore: Math.max(0, Math.min(365, Number(days.value) || 0)),
+            sendHour: Number(sendHour.value),
             emailSubject: subj.value.trim() === DEFAULTS.emailSubject ? '' : subj.value.trim(),
             emailBody: body.value.trim() === DEFAULTS.emailBody ? '' : body.value.trim(),
             smsBody: sms.value.trim() === DEFAULTS.smsBody ? '' : sms.value.trim(),

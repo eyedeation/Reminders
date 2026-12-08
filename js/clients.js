@@ -4,7 +4,7 @@
 // ============================================================================
 import * as api from './api.js';
 import { S } from './state.js';
-import { h, clear, toast, showError, modal, confirmBox, niceDate, addDays, addPeriod, repeatText, clientName, UNIT } from './ui.js';
+import { h, clear, toast, showError, modal, confirmBox, niceDate, addDays, addPeriod, repeatText, clientName, UNIT, clock } from './ui.js';
 import { sendState, contactText } from './upcoming.js';
 import { messageRow } from './outbox.js';
 
@@ -118,7 +118,8 @@ export async function showClient(box, id) {
             return h('div.card.reminder' + (r.status === 'active' ? '' : '.off'),
                 h('div.cmain',
                     h('b', r.reminder_type || 'Reminder', r.about ? ' for ' + r.about : ''),
-                    h('div', 'Due ', h('b', niceDate(r.due_on)), ' · ', repeatText(r), ' · ', `sent ${r.notify_days_before} day${r.notify_days_before === 1 ? '' : 's'} before`),
+                    h('div', r.due_time ? 'Appointment ' : 'Due ', h('b', niceDate(r.due_on), r.due_time ? ' at ' + clock(r.due_time) : ''),
+                        r.due_time ? '' : ' · ' + repeatText(r), ' · ', `sent ${r.notify_days_before} day${r.notify_days_before === 1 ? '' : 's'} before`),
                     h('div.sub', 'By: ', contactText(c, r.channel), r.message ? ' · own wording' : '', r.notes ? ' · ' + r.notes : '')),
                 h('span.state.' + st.cls, st.text),
                 h('div.actions',
@@ -147,20 +148,25 @@ export async function showClient(box, id) {
 export async function reminderDialog(c, r) {
     const today = S.today();
     const isNew = !r;
-    // a new reminder starts as the first kind of reminder (Settings), with its repeat and notice
-    const first = S.types()[0];
-    const dueFor = k => k && k.every ? addPeriod(today, k.every, k.unit) : k ? addDays(today, 7) : addPeriod(today, 6, 'month');
-    r = r || { reminder_type: first ? first.name : '', due_on: dueFor(first),
-        repeat_every: first ? first.every : null, repeat_unit: first ? first.unit : null,
-        notify_days_before: first ? first.daysBefore : Number(S.set('defaultDaysBefore', 14)),
-        channel: 'client', message: '', status: 'active', about: '', notes: '' };
+    const kinds = S.types();
+    const OTHER = '\u0000other';
 
-    const type = h('input.input', { value: r.reminder_type, list: 'rmtypes', placeholder: 'choose, or type your own', autofocus: true });
-    const types = h('datalist#rmtypes', S.types().map(t => h('option', { value: t.name })));
+    // What it's for: asking them to book, or a booked appointment (which has a time).
+    let mode = r ? (r.due_time || (S.type(r.reminder_type) || {}).purpose === 'appointment' ? 'appointment' : 'recall') : 'recall';
+    const dueFor = k => !k ? addPeriod(today, 6, 'month') : k.purpose === 'appointment' ? addDays(today, 7)
+        : k.every ? addPeriod(today, k.every, k.unit) : addDays(today, 7);
+    r = r || { reminder_type: '', due_on: '', due_time: null, repeat_every: null, repeat_unit: null,
+        notify_days_before: Number(S.set('defaultDaysBefore', 14)), channel: 'client', message: '', status: 'active', about: '', notes: '' };
+
+    const modeRecall = h('button.seg', { type: 'button', onclick: () => setMode('recall') }, 'Ask them to book', h('small', 'e.g. a check-up is due'));
+    const modeAppt = h('button.seg', { type: 'button', onclick: () => setMode('appointment') }, 'Remind them of an appointment', h('small', 'already booked, with a time'));
+    const kind = h('select.input', { autofocus: true });
+    const otherName = h('input.input', { placeholder: 'name of this kind of reminder', value: '' });
     const about = h('input.input', { value: r.about, placeholder: "optional - e.g. a pet's or child's name, or an event" });
     const due = h('input.input.short', { type: 'date', value: r.due_on });
+    const time = h('input.input.short', { type: 'time', value: r.due_time ? String(r.due_time).slice(0, 5) : '', step: 300 });
     const quick = h('div.chips', [[3, 'month'], [6, 'month'], [1, 'year'], [2, 'year']].map(([n, u]) =>
-        h('button.chip', { type: 'button', onclick: () => { due.value = addPeriod(today, n, u); hint(); } }, `In ${n} ${UNIT[u][n === 1 ? 0 : 1]}`)));
+        h('button.chip', { type: 'button', onclick: () => { due.value = addPeriod(today, n, u); dueTouched = true; hint(); } }, `In ${n} ${UNIT[u][n === 1 ? 0 : 1]}`)));
     const repeats = h('select.input.short', h('option', { value: '' }, 'Just once'), h('option', { value: 'yes' }, 'Repeats every'));
     const every = h('input.input.tiny', { type: 'number', min: 1, max: 120, value: r.repeat_every || 6 });
     const unit = h('select.input.short', Object.entries(UNIT).map(([k, [, pl]]) => h('option', { value: k, selected: (r.repeat_unit || 'month') === k }, pl)));
@@ -168,51 +174,87 @@ export async function reminderDialog(c, r) {
     const before = h('input.input.tiny', { type: 'number', min: 0, max: 365, value: r.notify_days_before });
     const channel = h('select.input', Object.entries(CHANNEL).map(([k, t]) => h('option', { value: k, selected: r.channel === k }, t)));
     const message = h('textarea.input', { rows: 3, value: r.message, placeholder: 'Leave empty to use the wording in Settings.' });
-    const wordingEl = h('span.sub');
     const notes = h('input.input', { value: r.notes, placeholder: 'only seen by the practice' });
     const status = h('select.input.short', h('option', { value: 'active' }, 'Active'), h('option', { value: 'stopped' }, 'Stopped'),
         r.status === 'finished' ? h('option', { value: 'finished' }, 'Finished') : null);
     status.value = r.status;
     const hintEl = h('p.hint');
+    const wordingEl = h('span.sub');
     const repeatRow = h('span.inline', every, unit);
+    const timeField = h('label.field', h('span.lbl', 'Time'), time);
+    const repeatField = h('label.field.wide', h('span.lbl', 'Repeats'), h('div.inline', repeats, repeatRow));
+    const quickWrap = h('span', quick);
+    const otherWrap = h('div', otherName);
+    let dueTouched = !isNew;
+    due.addEventListener('input', () => { dueTouched = true; });
+
+    /** The kinds of reminder for this purpose (plus the reminder's own kind if it isn't in Settings). */
+    function fillKinds(keep) {
+        const list = kinds.filter(k => k.purpose === mode);
+        const names = list.map(k => k.name);
+        const current = keep !== undefined ? keep : r.reminder_type;
+        clear(kind,
+            list.map(k => h('option', { value: k.name }, k.name)),
+            current && !names.some(n => n.toLowerCase() === current.toLowerCase()) ? h('option', { value: current }, current) : null,
+            h('option', { value: OTHER }, list.length ? 'Other…' : 'Type a name…'));
+        const match = [...kind.options].find(o => o.value.toLowerCase() === (current || '').toLowerCase());
+        kind.value = match ? match.value : (list[0] ? list[0].name : OTHER);
+    }
+
+    function setMode(m, first = false) {
+        mode = m;
+        modeRecall.classList.toggle('on', m === 'recall');
+        modeAppt.classList.toggle('on', m === 'appointment');
+        timeField.hidden = m !== 'appointment';
+        repeatField.hidden = m === 'appointment';
+        quickWrap.hidden = m === 'appointment';
+        fillKinds(first ? undefined : '');
+        kindChosen(true);
+    }
+
+    /** Fill in the chosen kind's notice (and repeat / due date) and say which wording it uses. */
+    function kindChosen(force = false) {
+        otherWrap.hidden = kind.value !== OTHER;
+        const k = kind.value === OTHER ? null : S.type(kind.value);
+        clear(wordingEl, k && (k.emailSubject || k.emailBody || k.smsBody) ? `Uses the "${k.name}" wording.`
+            : mode === 'appointment' ? 'Uses the appointment wording.' : 'Uses the standard wording.');
+        if (k && (force || isNew)) {
+            if (isNew || force) before.value = k.daysBefore;
+            if (mode === 'recall') { repeats.value = k.every ? 'yes' : ''; if (k.every) { every.value = k.every; unit.value = k.unit; } }
+            if (!dueTouched) due.value = dueFor(k);
+        } else if (!k && !dueTouched) {
+            due.value = mode === 'appointment' ? addDays(today, 7) : addPeriod(today, 6, 'month');
+            if (mode === 'appointment' && isNew) before.value = 1;
+        }
+        hint();
+    }
 
     function hint() {
         repeatRow.hidden = repeats.value !== 'yes';
         if (!due.value) { hintEl.textContent = ''; return; }
         const sendOn = addDays(due.value, -Number(before.value || 0));
-        hintEl.textContent = due.value < today ? (repeats.value ? 'That date has passed - it will move on to the next repeat.' : 'That date has passed, so nothing will be sent.')
+        const repeating = mode === 'recall' && repeats.value;
+        hintEl.textContent = due.value < today ? (repeating ? 'That date has passed - it will move on to the next repeat.' : 'That date has passed, so nothing will be sent.')
             : sendOn <= today ? 'The reminder will be sent as soon as you save.' : `The reminder will be sent on ${niceDate(sendOn)}.`;
     }
     for (const el of [due, repeats, before, every, unit]) el.addEventListener('input', hint);
-
-    // choosing a kind of reminder fills in its repeat and notice (and, for a new reminder, the due date)
-    let dueTouched = !isNew;
-    due.addEventListener('input', () => { dueTouched = true; });
-    quick.addEventListener('click', () => { dueTouched = true; });
-    let lastKind = S.type(type.value);
-    function kindChosen() {
-        const k = S.type(type.value);
-        clear(wordingEl, k && (k.emailSubject || k.emailBody || k.smsBody) ? `Uses the "${k.name}" wording.` : 'Uses the standard wording.');
-        if (!k || k === lastKind || (lastKind && k.name === lastKind.name)) return;
-        lastKind = k;
-        repeats.value = k.every ? 'yes' : '';
-        if (k.every) { every.value = k.every; unit.value = k.unit; }
-        before.value = k.daysBefore;
-        if (!dueTouched) due.value = dueFor(k);
-        hint();
+    kind.addEventListener('change', () => kindChosen(true));
+    // editing: keep the reminder's own settings; new: start from the first kind
+    setMode(mode, true);
+    if (!isNew) {
+        before.value = r.notify_days_before; repeats.value = r.repeat_every ? 'yes' : '';
+        every.value = r.repeat_every || 6; unit.value = r.repeat_unit || 'month'; due.value = r.due_on; hint();
     }
-    type.addEventListener('input', kindChosen);
-    type.addEventListener('change', kindChosen);
-    kindChosen();
-    hint();
 
-    const body = [types,
+    const body = [
+        h('div.segs', modeRecall, modeAppt),
         h('div.form',
-            h('label.field', h('span.lbl', 'Kind of reminder'), type, wordingEl),
+            h('label.field', h('span.lbl', 'Kind of reminder'), kind, otherWrap, wordingEl),
             h('label.field', h('span.lbl', 'Who or what it\'s for (if not the client)'), about),
-            h('label.field.wide', h('span.lbl', 'Due date'), h('div.inline', due, quick)),
-            h('label.field.wide', h('span.lbl', 'Repeats'), h('div.inline', repeats, repeatRow)),
-            h('label.field', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before it is due')),
+            h('label.field.wide', h('span.lbl', 'Date'), h('div.inline', due, quickWrap)),
+            timeField,
+            repeatField,
+            h('label.field', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before')),
             h('label.field', h('span.lbl', 'Send by'), channel),
             h('label.field.wide', h('span.lbl', 'Own wording for this client (optional)'), message),
             h('label.field', h('span.lbl', 'Notes'), notes),
@@ -226,10 +268,15 @@ export async function reminderDialog(c, r) {
         } },
         { text: 'Cancel', value: false },
         { text: isNew ? 'Add reminder' : 'Save', kind: 'primary', onClick: async () => {
-            if (!due.value) { toast('Please choose the due date.', 'error'); return false; }
+            const typeName = kind.value === OTHER ? otherName.value.trim() : kind.value;
+            if (!typeName) { toast('Please choose or type the kind of reminder.', 'error'); return false; }
+            if (!due.value) { toast('Please choose the date.', 'error'); return false; }
+            const appt = mode === 'appointment';
+            if (appt && !time.value) { toast('Please enter the time of the appointment.', 'error'); return false; }
             const v = {
-                reminder_type: type.value.trim(), about: about.value.trim(), due_on: due.value,
-                repeat_every: repeats.value ? Math.max(1, Number(every.value) || 1) : null, repeat_unit: repeats.value ? unit.value : null,
+                reminder_type: typeName, about: about.value.trim(), due_on: due.value, due_time: appt ? time.value : null,
+                repeat_every: !appt && repeats.value ? Math.max(1, Number(every.value) || 1) : null,
+                repeat_unit: !appt && repeats.value ? unit.value : null,
                 notify_days_before: Math.max(0, Math.min(365, Number(before.value) || 0)), channel: channel.value,
                 message: message.value.trim(), notes: notes.value.trim(), status: isNew ? 'active' : status.value,
             };

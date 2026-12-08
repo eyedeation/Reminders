@@ -210,3 +210,10 @@ td.preview { max-width: 320px; white-space: nowrap; overflow: hidden; text-overf
 .sectionhead .inline { gap: 6px; }
 h3.minor { margin: 14px 0 4px; font-size: 1em; color: var(--header); }
 .preview hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+
+/* ---------------------------------------------------------------- reminder purpose (update 4) */
+.segs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.seg { font: inherit; font-weight: 700; text-align: left; border: 2px solid var(--border); background: #fff; border-radius: 10px;
+    padding: 10px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.seg small { font-weight: 400; color: var(--neutral); }
+.seg.on { border-color: var(--orange); background: #fff6ef; }
