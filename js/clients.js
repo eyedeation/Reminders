@@ -60,6 +60,7 @@ export async function showClient(box, id) {
     f.contact_by = h('select.input', Object.entries(CONTACT).map(([k, t]) => h('option', { value: k, selected: c.contact_by === k }, t)));
 
     const remBox = h('div'), msgBox = h('div');
+    const pcInfo = h('span.sub');
     clear(box,
         h('div.screen-head',
             h('div', h('a.back', { href: '#clients' }, '‹ Clients'), h('h1', id ? clientName(c) : 'New client'),
@@ -74,12 +75,13 @@ export async function showClient(box, id) {
                 input('email', 'E-mail', { type: 'email' }), input('phone', 'Mobile (for texts)', { type: 'tel' }),
                 input('other_phone', 'Other phone', { type: 'tel' }),
                 h('label.field', h('span.lbl', 'Send reminders by'), f.contact_by),
+                h('label.field', h('span.lbl', 'Postcode'), f.postcode = h('input.input', { value: c.postcode || '', autocomplete: 'off', placeholder: 'fills in the town' }), pcInfo),
                 input('address1', 'Address'), input('address2', 'Address line 2'), input('town', 'Town'), input('county', 'County'),
-                input('postcode', 'Postcode'),
                 input('notes', 'Notes', { area: true, wide: true }))),
         id ? [h('div.sectionhead', h('h2', 'Reminders'), h('button.btn.primary', { onclick: () => reminderDialog(c, null).then(r => r && loadReminders()) }, '+ Add reminder')), remBox,
             h('div.sectionhead', h('h2', 'Messages sent')), msgBox] : h('p.help', 'Save the client, then add their reminders.'));
     f.title.classList.add('short');
+    f.postcode.addEventListener('change', () => lookUpPostcode(f.postcode.value, f, pcInfo));
     if (!id) f.first_name.focus();
     if (id) { loadReminders(); loadMessages(); S.on('messages', loadMessages); }
 
@@ -145,12 +147,17 @@ export async function showClient(box, id) {
 export async function reminderDialog(c, r) {
     const today = S.today();
     const isNew = !r;
-    r = r || { reminder_type: S.types()[0] || '', due_on: addPeriod(today, 6, 'month'), repeat_every: null, repeat_unit: null,
-        notify_days_before: Number(S.set('defaultDaysBefore', 14)), channel: 'client', message: '', status: 'active', about: '', notes: '' };
+    // a new reminder starts as the first kind of reminder (Settings), with its repeat and notice
+    const first = S.types()[0];
+    const dueFor = k => k && k.every ? addPeriod(today, k.every, k.unit) : k ? addDays(today, 7) : addPeriod(today, 6, 'month');
+    r = r || { reminder_type: first ? first.name : '', due_on: dueFor(first),
+        repeat_every: first ? first.every : null, repeat_unit: first ? first.unit : null,
+        notify_days_before: first ? first.daysBefore : Number(S.set('defaultDaysBefore', 14)),
+        channel: 'client', message: '', status: 'active', about: '', notes: '' };
 
-    const type = h('input.input', { value: r.reminder_type, list: 'rmtypes', placeholder: 'e.g. Check-up', autofocus: true });
-    const types = h('datalist#rmtypes', S.types().map(t => h('option', { value: t })));
-    const about = h('input.input', { value: r.about, placeholder: "optional - e.g. a pet's or child's name" });
+    const type = h('input.input', { value: r.reminder_type, list: 'rmtypes', placeholder: 'choose, or type your own', autofocus: true });
+    const types = h('datalist#rmtypes', S.types().map(t => h('option', { value: t.name })));
+    const about = h('input.input', { value: r.about, placeholder: "optional - e.g. a pet's or child's name, or an event" });
     const due = h('input.input.short', { type: 'date', value: r.due_on });
     const quick = h('div.chips', [[3, 'month'], [6, 'month'], [1, 'year'], [2, 'year']].map(([n, u]) =>
         h('button.chip', { type: 'button', onclick: () => { due.value = addPeriod(today, n, u); hint(); } }, `In ${n} ${UNIT[u][n === 1 ? 0 : 1]}`)));
@@ -160,7 +167,8 @@ export async function reminderDialog(c, r) {
     repeats.value = r.repeat_every ? 'yes' : '';
     const before = h('input.input.tiny', { type: 'number', min: 0, max: 365, value: r.notify_days_before });
     const channel = h('select.input', Object.entries(CHANNEL).map(([k, t]) => h('option', { value: k, selected: r.channel === k }, t)));
-    const message = h('textarea.input', { rows: 3, value: r.message, placeholder: 'Leave empty to use the practice\'s standard wording (Settings).' });
+    const message = h('textarea.input', { rows: 3, value: r.message, placeholder: 'Leave empty to use the wording in Settings.' });
+    const wordingEl = h('span.sub');
     const notes = h('input.input', { value: r.notes, placeholder: 'only seen by the practice' });
     const status = h('select.input.short', h('option', { value: 'active' }, 'Active'), h('option', { value: 'stopped' }, 'Stopped'),
         r.status === 'finished' ? h('option', { value: 'finished' }, 'Finished') : null);
@@ -176,12 +184,32 @@ export async function reminderDialog(c, r) {
             : sendOn <= today ? 'The reminder will be sent as soon as you save.' : `The reminder will be sent on ${niceDate(sendOn)}.`;
     }
     for (const el of [due, repeats, before, every, unit]) el.addEventListener('input', hint);
+
+    // choosing a kind of reminder fills in its repeat and notice (and, for a new reminder, the due date)
+    let dueTouched = !isNew;
+    due.addEventListener('input', () => { dueTouched = true; });
+    quick.addEventListener('click', () => { dueTouched = true; });
+    let lastKind = S.type(type.value);
+    function kindChosen() {
+        const k = S.type(type.value);
+        clear(wordingEl, k && (k.emailSubject || k.emailBody || k.smsBody) ? `Uses the "${k.name}" wording.` : 'Uses the standard wording.');
+        if (!k || k === lastKind || (lastKind && k.name === lastKind.name)) return;
+        lastKind = k;
+        repeats.value = k.every ? 'yes' : '';
+        if (k.every) { every.value = k.every; unit.value = k.unit; }
+        before.value = k.daysBefore;
+        if (!dueTouched) due.value = dueFor(k);
+        hint();
+    }
+    type.addEventListener('input', kindChosen);
+    type.addEventListener('change', kindChosen);
+    kindChosen();
     hint();
 
     const body = [types,
         h('div.form',
-            h('label.field', h('span.lbl', 'Reminder for'), type),
-            h('label.field', h('span.lbl', 'Who it\'s for (if not the client)'), about),
+            h('label.field', h('span.lbl', 'Kind of reminder'), type, wordingEl),
+            h('label.field', h('span.lbl', 'Who or what it\'s for (if not the client)'), about),
             h('label.field.wide', h('span.lbl', 'Due date'), h('div.inline', due, quick)),
             h('label.field.wide', h('span.lbl', 'Repeats'), h('div.inline', repeats, repeatRow)),
             h('label.field', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before it is due')),
@@ -321,3 +349,33 @@ async function importDialog() {
     } }], { wide: true }).done;
 }
 
+
+// ---------------------------------------------------------------- postcode check (free: postcodes.io)
+
+/**
+ * Tidy a UK postcode, check it exists and fill in the town and county if they are empty.
+ * postcodes.io uses open government data: it knows the council area and county, not the street
+ * (street addresses are Royal Mail's, and need a paid service).
+ */
+export async function lookUpPostcode(value, f, info) {
+    const pc = value.trim().toUpperCase().replace(/\s+/g, '');
+    clear(info);
+    if (!pc) return;
+    if (/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(pc)) f.postcode.value = pc.slice(0, -3) + ' ' + pc.slice(-3);
+    let j;
+    try { j = await (await fetch('https://api.postcodes.io/postcodes/' + encodeURIComponent(pc))).json(); }
+    catch { return; }     // offline or the service is down: leave it as typed
+    if (j.status !== 200 || !j.result) {
+        info.className = 'sub err';
+        info.textContent = 'Postcode not found - please check it.';
+        return;
+    }
+    const x = j.result;
+    f.postcode.value = x.postcode;
+    const filled = [];
+    if (!f.town.value.trim() && x.admin_district) { f.town.value = x.admin_district; filled.push('town'); }
+    if (!f.county.value.trim() && x.admin_county) { f.county.value = x.admin_county; filled.push('county'); }
+    info.className = 'sub';
+    info.textContent = '✓ ' + [x.admin_district, x.admin_county || x.country].filter(Boolean).join(', ') +
+        (filled.length ? ` - ${filled.join(' and ')} filled in, please check` : '');
+}

@@ -204,3 +204,9 @@ td.preview { max-width: 320px; white-space: nowrap; overflow: hidden; text-overf
     .authcard { padding: 20px 18px 18px; border-radius: 18px; }
     .authby .authmotto { display: none; }
 }
+
+/* ---------------------------------------------------------------- kinds of reminder (update 3) */
+.sectionhead.flush { margin: 0 0 6px; }
+.sectionhead .inline { gap: 6px; }
+h3.minor { margin: 14px 0 4px; font-size: 1em; color: var(--header); }
+.preview hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }

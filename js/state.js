@@ -2,6 +2,7 @@
 //  Shared state: who is signed in, which practice is open, my role there.
 // ============================================================================
 import { todayIn } from './ui.js';
+import { normType } from './types.js';
 
 let listeners = [];
 
@@ -17,8 +18,14 @@ export const S = {
     today() { return todayIn(this.set('timeZone', 'Europe/London')); },
     /** A practice setting, with a default. */
     set(key, def = '') { const v = ((this.practice || {}).settings || {})[key]; return v === undefined || v === null || v === '' ? def : v; },
-    /** The practice's reminder types (for the drop-down). */
-    types() { const t = this.set('reminderTypes', []); return Array.isArray(t) ? t : []; },
+    /** The practice's kinds of reminder, each {name, every, unit, daysBefore, emailSubject, emailBody, smsBody}. */
+    types() {
+        const t = this.set('reminderTypes', []);
+        const days = Number(this.set('defaultDaysBefore', 14));
+        return (Array.isArray(t) ? t : []).map(x => normType(x, days)).filter(x => x.name);
+    },
+    /** The kind of reminder with this name (any capitals), or null. */
+    type(name) { const n = String(name || '').trim().toLowerCase(); return this.types().find(t => t.name.toLowerCase() === n) || null; },
 
     /** The open screen listens for an event ('messages'); cleared when the screen changes. */
     on(event, fn) { listeners.push([event, fn]); },
