@@ -6,24 +6,29 @@ import * as api from './api.js';
 import { S } from './state.js';
 import { h, clear, toast, showError, modal, confirmBox, niceDate, addDays, addPeriod, repeatText, clientName, UNIT, clock } from './ui.js';
 import { sendState, contactText } from './upcoming.js';
-import { messageRow } from './outbox.js';
+import { messageRow, labelsDialog } from './outbox.js';
+import { postalLines } from './print.js';
 
-const CONTACT = { both: 'E-mail and text', email: 'E-mail only', sms: 'Text only', none: 'No reminders' };
-const CHANNEL = { client: "The client's choice", email: 'E-mail', sms: 'Text', both: 'E-mail and text' };
+const CONTACT = { both: 'E-mail and text', email: 'E-mail only', sms: 'Text only', letter: 'Letter (by post)', none: 'No reminders' };
+const CHANNEL = { client: "The client's choice", email: 'E-mail', sms: 'Text', both: 'E-mail and text', letter: 'Letter' };
 
 // ---------------------------------------------------------------- the list
 
 export async function show(box) {
-    const search = h('input.input.search', { type: 'search', placeholder: 'Search by name, e-mail, phone, postcode or reference', autofocus: true });
+    const search = h('input.input.search', { type: 'search', placeholder: 'Search by name, e-mail, phone, postcode, reference or category', autofocus: true });
     const archived = h('input', { type: 'checkbox' });
+    const cats = S.categories();
+    const catFilter = h('select.input.short', { onchange: () => load() },
+        h('option', { value: '' }, 'All categories'), cats.map(c => h('option', { value: c }, c)), h('option', { value: '-' }, 'No category'));
     const list = h('div');
     const count = h('span.sub');
     clear(box,
         h('div.screen-head', h('h1', 'Clients ', count),
             h('div.actions',
+                h('button.btn', { onclick: () => labelsForList() }, 'Print address labels'),
                 h('button.btn', { onclick: () => importDialog().then(ok => ok && load()) }, 'Import from a spreadsheet'),
                 h('a.btn.primary', { href: '#clients/new' }, '+ New client'))),
-        h('div.row', search, h('label.check', archived, ' Archived clients')),
+        h('div.row', search, cats.length ? catFilter : null, h('label.check', archived, ' Archived clients')),
         list);
     let timer;
     search.oninput = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
@@ -31,18 +36,29 @@ export async function show(box) {
     api.clientCount(S.practice.id).then(n => { count.textContent = `(${n})`; }).catch(() => {});
     load();
 
+    /** Address labels for the clients shown (search, category and archived as chosen). */
+    async function labelsForList() {
+        let rows;
+        try { rows = await api.clients(S.practice.id, { search: search.value, archived: archived.checked, category: catFilter.value, limit: 2000 }); }
+        catch (e) { showError(e); return; }
+        const withAddr = rows.filter(c => c.address1 && c.postcode);
+        if (!withAddr.length) { toast('None of these clients has a postal address.', 'error'); return; }
+        labelsDialog(withAddr.map(postalLines), rows.length - withAddr.length);
+    }
+
     async function load() {
         let rows;
-        try { rows = await api.clients(S.practice.id, { search: search.value, archived: archived.checked, limit: 300 }); }
+        try { rows = await api.clients(S.practice.id, { search: search.value, archived: archived.checked, category: catFilter.value, limit: 300 }); }
         catch (e) { showError(e); return; }
         clear(list, rows.length ? h('table.grid.big',
-            h('tr', h('th', 'Name'), h('th', 'E-mail'), h('th', 'Mobile'), h('th.hide-sm', 'Postcode'), h('th.hide-sm', 'Reminders by')),
+            h('tr', h('th', 'Name'), h('th', 'Category'), h('th', 'E-mail'), h('th', 'Mobile'), h('th.hide-sm', 'Postcode'), h('th.hide-sm', 'Reminders by')),
             rows.map(c => h('tr.link', { onclick: () => { location.hash = '#clients/' + c.id; } },
                 h('td', h('b', [c.last_name, c.first_name].filter(Boolean).join(', ') || '(no name)'), c.reference ? h('div.sub', c.reference) : null),
+                h('td', c.category ? h('span.cat', c.category) : null),
                 h('td', c.email), h('td', c.phone), h('td.hide-sm', c.postcode), h('td.hide-sm', CONTACT[c.contact_by]))),
-            rows.length === 300 ? h('tr', h('td.sub', { colSpan: 5 }, 'Showing the first 300 - search to find others.')) : null)
-            : h('div.emptybox', h('p', search.value ? 'No clients match.' : archived.checked ? 'No archived clients.' : 'No clients yet.'),
-                search.value || archived.checked ? null : h('p.help', 'Add them one by one with "+ New client", or bring a list in with "Import from a spreadsheet".')));
+            rows.length === 300 ? h('tr', h('td.sub', { colSpan: 6 }, 'Showing the first 300 - search to find others.')) : null)
+            : h('div.emptybox', h('p', search.value || catFilter.value ? 'No clients match.' : archived.checked ? 'No archived clients.' : 'No clients yet.'),
+                search.value || catFilter.value || archived.checked ? null : h('p.help', 'Add them one by one with "+ New client", or bring a list in with "Import from a spreadsheet".')));
     }
 }
 
@@ -58,12 +74,19 @@ export async function showClient(box, id) {
     const input = (k, label, opts = {}) => h('label.field' + (opts.wide ? '.wide' : ''), h('span.lbl', label),
         f[k] = h(opts.area ? 'textarea.input' : 'input.input', { value: c[k] || '', type: opts.type || 'text', rows: opts.area ? 3 : undefined, autocomplete: 'off' }));
     f.contact_by = h('select.input', Object.entries(CONTACT).map(([k, t]) => h('option', { value: k, selected: c.contact_by === k }, t)));
+    const catList = S.categories();
+    f.category = h('select.input', h('option', { value: '' }, '(none)'), catList.map(x => h('option', { value: x }, x)),
+        c.category && !catList.includes(c.category) ? h('option', { value: c.category }, c.category) : null);
+    f.category.value = c.category || '';
+    const catHelp = !catList.length ? h('span.sub', S.role === 'admin' ? h('a', { href: '#settings' }, 'Set up categories in Settings') : 'No categories set up yet')
+        : S.role === 'admin' ? h('a.sub', { href: '#settings' }, 'Change the list') : null;
 
     const remBox = h('div'), msgBox = h('div');
     const pcInfo = h('span.sub');
     clear(box,
         h('div.screen-head',
             h('div', h('a.back', { href: '#clients' }, '‹ Clients'), h('h1', id ? clientName(c) : 'New client'),
+                c.category ? h('span.cat', c.category) : null, ' ',
                 c.active === false ? h('span.state.later', 'Archived - no reminders are sent') : null),
             h('div.actions',
                 id ? h('button.btn', { onclick: archive }, c.active === false ? 'Restore' : 'Archive') : null,
@@ -75,6 +98,7 @@ export async function showClient(box, id) {
                 input('email', 'E-mail', { type: 'email' }), input('phone', 'Mobile (for texts)', { type: 'tel' }),
                 input('other_phone', 'Other phone', { type: 'tel' }),
                 h('label.field', h('span.lbl', 'Send reminders by'), f.contact_by),
+                h('label.field', h('span.lbl', 'Category'), f.category, catHelp),
                 h('label.field', h('span.lbl', 'Postcode'), f.postcode = h('input.input', { value: c.postcode || '', autocomplete: 'off', placeholder: 'fills in the town' }), pcInfo),
                 input('address1', 'Address'), input('address2', 'Address line 2'), input('town', 'Town'), input('county', 'County'),
                 input('notes', 'Notes', { area: true, wide: true }))),
@@ -311,6 +335,7 @@ const ALIASES = {
     postcode: ['postcode', 'post code', 'zip', 'postal code'],
     reference: ['reference', 'ref', 'id', 'client id', 'account', 'account number', 'patient id', 'record', 'record number'],
     notes: ['notes', 'note', 'comments'],
+    category: ['category', 'client category', 'patient category', 'client type', 'patient type', 'group'],
 };
 
 /** A small CSV reader (quotes, commas and line breaks inside quotes). */
@@ -354,8 +379,8 @@ export function csvToClients(rows) {
         out.push({
             title: g('title'), first_name: first, last_name: last, email, phone: mobile, other_phone: other,
             address1: g('address1'), address2: g('address2'), town: g('town'), county: g('county'), postcode: g('postcode'),
-            reference: g('reference'), notes: g('notes'),
-            contact_by: email && mobile ? 'both' : email ? 'email' : mobile ? 'sms' : 'none',
+            reference: g('reference'), notes: g('notes'), category: g('category'),
+            contact_by: email && mobile ? 'both' : email ? 'email' : mobile ? 'sms' : g('address1') && g('postcode') ? 'letter' : 'none',
         });
     }
     return { clients: out, found: Object.keys(col) };
@@ -382,14 +407,26 @@ async function importDialog() {
     };
     return modal('Import clients from a spreadsheet', [
         h('p.help', 'Save the spreadsheet as CSV (in Excel: File ▸ Save As ▸ CSV). The first row should have headings such as ',
-            h('b', 'Title, First name, Surname, E-mail, Mobile, Address, Town, Postcode, Reference'), '. Columns with other names are ignored.'),
+            h('b', 'Title, First name, Surname, E-mail, Mobile, Address, Town, Postcode, Reference, Category'), '. Columns with other names are ignored.'),
         h('p.help', 'Reminders are not imported - add those to each client afterwards. Importing the same file twice adds the clients twice.'),
         file, info,
     ], [{ text: 'Cancel', value: false }, { text: 'Import', kind: 'primary', onClick: async () => {
         if (!parsed || !parsed.clients.length) { toast('Choose a CSV file first.', 'error'); return false; }
         try {
+            // use the practice's spelling of a category; new categories are added to the list (admins)
+            const known = S.categories();
+            const fresh = [];
+            for (const c of parsed.clients) {
+                if (!c.category) continue;
+                const k = known.concat(fresh).find(x => x.toLowerCase() === c.category.toLowerCase());
+                if (k) c.category = k; else fresh.push(c.category);
+            }
             const rows = parsed.clients.map(c => ({ ...c, practice_id: S.practice.id }));
             for (let i = 0; i < rows.length; i += 500) await api.insertClients(rows.slice(i, i + 500));
+            if (fresh.length && S.role === 'admin') {
+                const settings = { ...(S.practice.settings || {}), clientCategories: known.concat(fresh) };
+                try { await api.updatePractice(S.practice.id, { settings }); S.practice.settings = settings; } catch { /* the clients are in; the list can be fixed in Settings */ }
+            }
             toast(`${rows.length} clients imported.`, 'ok');
             return true;
         } catch (e) { showError(e); return false; }

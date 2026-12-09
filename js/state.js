@@ -24,6 +24,8 @@ export const S = {
         const days = Number(this.set('defaultDaysBefore', 14));
         return (Array.isArray(t) ? t : []).map(x => normType(x, days)).filter(x => x.name);
     },
+    /** The practice's client categories, e.g. ['NHS patient', 'Private patient']. */
+    categories() { const c = this.set('clientCategories', []); return Array.isArray(c) ? c.filter(x => typeof x === 'string' && x.trim()) : []; },
     /** The kind of reminder with this name (any capitals), or null. */
     type(name) { const n = String(name || '').trim().toLowerCase(); return this.types().find(t => t.name.toLowerCase() === n) || null; },
 
@@ -33,4 +35,5 @@ export const S = {
     off() { listeners = []; },
 
     checkAndSend: async () => {},      // set by app.js
+    showLogo: () => {},                // set by app.js
 };

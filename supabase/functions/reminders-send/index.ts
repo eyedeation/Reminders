@@ -8,6 +8,8 @@
 //   * by the Reminders app straight after it queues something (signed-in person,
 //     body {practice_id}) -> sends that practice's queued e-mails now
 //
+//  The practice logo goes at the top when Settings > Logo > "Show it at the top of e-mails" is on.
+//
 //  E-mails go out through Resend (https://resend.com - free for 3,000 a month).
 //  They come "from" the practice's name at your sending address, and replies go
 //  to the practice's own e-mail address (Settings > Practice details).
@@ -42,17 +44,20 @@ const CORS = {
 const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
-type Mail = { id: number; to: string; subject: string; body: string; from_name: string; reply_to: string };
+type Mail = { id: number; to: string; subject: string; body: string; from_name: string; reply_to: string; logo_url?: string };
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Keep the practice name safe inside "Name <address>". */
 const cleanName = (s: string) => (s || 'Reminders').replace(/["<>\r\n]/g, '').slice(0, 60);
 
-/** Plain text to simple HTML (keeps line breaks; nothing else). */
-const toHtml = (t: string) =>
+const escHtml = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+/** Plain text to simple HTML (keeps line breaks), with the practice logo on top if it has one. */
+const toHtml = (t: string, logo = '') =>
     '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">' +
-    t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)).replace(/\n/g, '<br>') + '</div>';
+    (/^https:\/\//.test(logo) ? `<div style="margin:0 0 18px"><img src="${escHtml(logo)}" alt="" style="max-width:220px;max-height:80px;height:auto"></div>` : '') +
+    escHtml(t).replace(/\n/g, '<br>') + '</div>';
 
 async function sendOne(m: Mail): Promise<{ ok: boolean; error?: string; ref?: string }> {
     const res = await fetch('https://api.resend.com/emails', {
@@ -63,7 +68,7 @@ async function sendOne(m: Mail): Promise<{ ok: boolean; error?: string; ref?: st
             to: [m.to],
             subject: m.subject || 'Reminder',
             text: m.body,
-            html: toHtml(m.body),
+            html: toHtml(m.body, m.logo_url ?? ''),
             ...(m.reply_to ? { reply_to: m.reply_to } : {}),
         }),
     });

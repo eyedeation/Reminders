@@ -69,6 +69,7 @@ export async function show(box) {
         const phoneOk = seen && (Date.now() - new Date(seen)) < 30 * 60000;
         clear(status,
             h('a.stat', { href: '#outbox' }, h('b', String(c.waiting)), ' waiting to go'),
+            c.letters ? h('a.stat.warn', { href: '#outbox/letters' }, h('b', String(c.letters)), ` letter${c.letters === 1 ? '' : 's'} to print`) : null,
             c.problems ? h('a.stat.bad', { href: '#outbox' }, h('b', String(c.problems)), ' not sent - check the Outbox') : null,
             h('span.stat' + (phoneOk ? '' : '.warn'), { title: 'The Android phone that sends the texts' },
                 S.practice.sms_key_hash
@@ -82,6 +83,7 @@ export function contactText(c, channel = 'client') {
     if (!c) return '';
     const ch = channel === 'client' ? c.contact_by : channel;
     if (ch === 'none') return 'No reminders wanted';
+    if (ch === 'letter') return c.address1 && c.postcode ? 'Letter' : 'Letter (no address!)';
     const e = ch === 'email' || ch === 'both', t = ch === 'sms' || ch === 'both';
     const parts = [];
     if (e) parts.push(c.email ? 'E-mail' : 'E-mail (no address!)');

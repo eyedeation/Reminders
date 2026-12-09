@@ -23,12 +23,24 @@ export function normType(t, defDays = 14) {
         daysBefore: t.daysBefore === undefined || t.daysBefore === null || t.daysBefore === '' ? defDays
             : Math.max(0, Math.min(365, Math.round(Number(t.daysBefore) || 0))),
         emailSubject: t.emailSubject || '', emailBody: t.emailBody || '', smsBody: t.smsBody || '',
+        letterTemplate: t.letterTemplate || '',
     };
 }
 
 const T = (name, every, unit, daysBefore, wording = {}) => ({ name, purpose: 'recall', every, unit, daysBefore, ...wording });
 /** A booked appointment (has a time). Without wording of its own it uses the built-in appointment wording. */
-const A = (name, daysBefore, wording = {}) => ({ name, purpose: 'appointment', every: null, unit: null, daysBefore, ...wording });
+const A = (name, daysBefore, wording = {}) => ({ name, purpose: 'appointment', every: null, unit: null, daysBefore, letterTemplate: 'Appointment letter', ...wording });
+
+/**
+ * The standard letter templates (the same wording as _rm_default('letter' / 'apptLetter') in
+ * 006_letters_logo.sql). A kind of reminder uses the template it names, otherwise the first one.
+ */
+export const LETTER_DEFAULTS = [
+    { name: 'Reminder letter', showLogo: true,
+      body: 'Dear {first_name},\n\nOur records show that your {type}{for} is due on {due_date}.\n\nPlease telephone us on {practice_phone} to arrange an appointment at a time that suits you.\n\nYours sincerely,\n\n\n{practice}' },
+    { name: 'Appointment letter', showLogo: true,
+      body: 'Dear {first_name},\n\nThis is to remind you of your {type}{for} at {practice} on {due_date}{at_time}.\n\nIf you are unable to attend, please telephone us on {practice_phone} so that we can offer the time to someone else.\n\nYours sincerely,\n\n\n{practice}' },
+];
 
 /** The built-in wording for appointment reminders (the same as _rm_default('appt...') in 004_appointments.sql). */
 export const APPT_DEFAULTS = {

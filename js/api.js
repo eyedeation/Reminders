@@ -51,16 +51,17 @@ export const removeInvite = id => sb.from('rm_invites').delete().eq('id', id).th
 // ---------------------------------------------------------------- clients
 
 export const CLIENT_FIELDS = ['title', 'first_name', 'last_name', 'address1', 'address2', 'town', 'county', 'postcode',
-    'email', 'phone', 'other_phone', 'contact_by', 'reference', 'notes', 'active'];
+    'email', 'phone', 'other_phone', 'contact_by', 'reference', 'notes', 'active', 'category'];
 
-/** Clients, optionally filtered by a search (name, e-mail, phone, postcode or reference). */
-export function clients(pid, { search = '', archived = false, limit = 500 } = {}) {
+/** Clients, optionally filtered by a search (name, e-mail, phone, postcode, reference or category) and a category ('-' = none). */
+export function clients(pid, { search = '', archived = false, category = '', limit = 500 } = {}) {
     let q = sb.from('rm_clients').select('*').eq('practice_id', pid).eq('active', !archived);
+    if (category) q = q.eq('category', category === '-' ? '' : category);
     const s = search.trim().replace(/[%,()]/g, ' ').trim();
     if (s) {
         const parts = s.split(/\s+/);
         if (parts.length > 1) q = q.ilike('first_name', parts[0] + '%').ilike('last_name', parts.slice(1).join(' ') + '%');
-        else q = q.or(['first_name', 'last_name', 'email', 'phone', 'postcode', 'reference'].map(f => `${f}.ilike.%${s}%`).join(','));
+        else q = q.or(['first_name', 'last_name', 'email', 'phone', 'postcode', 'reference', 'category'].map(f => `${f}.ilike.%${s}%`).join(','));
     }
     return q.order('last_name').order('first_name').limit(limit).then(ok);
 }
@@ -71,6 +72,9 @@ export const insertClient = row => sb.from('rm_clients').insert(row).select().si
 export const insertClients = rows => sb.from('rm_clients').insert(rows).then(ok);
 export const updateClient = (id, patch) => sb.from('rm_clients').update(patch).eq('id', id).then(ok);
 export const deleteClient = id => sb.from('rm_clients').delete().eq('id', id).then(ok);
+/** Rename a client category on every client (newName '' clears it). Practice admins only. Returns how many clients. */
+export const renameCategory = (pid, oldName, newName) =>
+    sb.rpc('rm_rename_category', { p_practice: pid, p_old: oldName, p_new: newName || '' }).then(ok);
 
 // ---------------------------------------------------------------- reminders
 
@@ -81,7 +85,7 @@ export const remindersFor = clientId => sb.from('rm_reminders').select('*').eq('
     .order('status').order('due_on').then(ok);
 /** Active reminders due between two dates, with their client. */
 export const upcoming = (pid, from, to) => sb.from('rm_reminders')
-    .select('*, rm_clients(id, title, first_name, last_name, email, phone, contact_by)')
+    .select('*, rm_clients(id, title, first_name, last_name, email, phone, contact_by, address1, postcode)')
     .eq('practice_id', pid).eq('status', 'active').gte('due_on', from).lte('due_on', to)
     .order('due_on').order('id').limit(1000).then(ok);
 export const insertReminder = row => sb.from('rm_reminders').insert(row).select().single().then(ok);
@@ -106,8 +110,9 @@ export async function sendEmailsNow(pid) {
 
 // ---------------------------------------------------------------- outbox
 
-export const messages = (pid, { status = '', clientId = null, limit = 300 } = {}) => {
+export const messages = (pid, { status = '', channel = '', clientId = null, limit = 300 } = {}) => {
     let q = sb.from('rm_messages').select('*, rm_clients(id, first_name, last_name)').eq('practice_id', pid);
+    if (channel) q = q.eq('channel', channel);
     if (status === 'problems') q = q.in('status', ['failed', 'skipped']);
     else if (status) q = q.eq('status', status);
     if (clientId) q = q.eq('client_id', clientId);
@@ -116,11 +121,33 @@ export const messages = (pid, { status = '', clientId = null, limit = 300 } = {}
 export const messageCounts = async pid => {
     const count = st => sb.from('rm_messages').select('id', { count: 'exact', head: true }).eq('practice_id', pid).in('status', st)
         .then(({ count: n, error }) => { if (error) throw error; return n || 0; });
-    const [waiting, problems] = await Promise.all([count(['queued', 'sending']), count(['failed'])]);
-    return { waiting, problems };
+    const letters = sb.from('rm_messages').select('id', { count: 'exact', head: true }).eq('practice_id', pid).eq('channel', 'letter').eq('status', 'queued')
+        .then(({ count: n, error }) => { if (error) throw error; return n || 0; });
+    const [waiting, problems, toPrint] = await Promise.all([count(['queued', 'sending']), count(['failed']), letters]);
+    return { waiting: waiting - toPrint, problems, letters: toPrint };
 };
+/** Letters that have been printed: they move to Sent. Returns how many. */
+export const lettersPrinted = ids => sb.rpc('rm_letters_printed', { p_ids: ids }).then(ok);
 export const messageAction = (id, action) => sb.rpc('rm_message_action', { p_message: id, p_action: action }).then(ok);
 export const sendTest = (pid, channel, to) => sb.rpc('rm_send_test', { p_practice: pid, p_channel: channel, p_to: to }).then(ok);
+
+// ---------------------------------------------------------------- the practice logo (storage bucket "rm-logos")
+
+/** Upload a logo image; returns its public address. Practice admins only. */
+export async function uploadLogo(pid, file) {
+    const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[file.type];
+    if (!ext) throw new Error('Please choose a PNG, JPG, WebP or GIF picture.');
+    if (file.size > 1024 * 1024) throw new Error('That picture is over 1 MB - please use a smaller one.');
+    const path = `${pid}/logo-${Date.now()}.${ext}`;
+    const { error } = await sb.storage.from('rm-logos').upload(path, file, { contentType: file.type, cacheControl: '31536000' });
+    if (error) throw error;
+    return sb.storage.from('rm-logos').getPublicUrl(path).data.publicUrl;
+}
+/** Remove an old logo file (by its public address); quietly ignores anything else. */
+export async function removeLogoFile(url) {
+    const m = String(url || '').match(/\/rm-logos\/(.+)$/);
+    if (m) await sb.storage.from('rm-logos').remove([decodeURIComponent(m[1])]).catch(() => {});
+}
 
 // ---------------------------------------------------------------- SMS gateway phone
 

@@ -211,11 +211,22 @@ function shell() {
     clear(app,
         h('header.topbar',
             h('img.logo', { src: 'icon.svg', alt: '' }),
+            h('img.plogo', { alt: '', hidden: true }),
             h('div.title', S.practice.name, h('span.by', ' · Reminders')),
             nav, who),
         content);
     S.content = content;
+    S.showLogo();
 }
+
+/** The practice's logo in the top bar (Settings > Logo). */
+S.showLogo = () => {
+    const img = document.querySelector('.topbar .plogo');
+    if (!img) return;
+    const url = S.set('logoUrl', '');
+    img.hidden = !url;
+    if (url && img.getAttribute('src') !== url) img.src = url;
+};
 
 async function refreshCounts() {
     if (!S.practice) return;
@@ -238,7 +249,7 @@ function route() {
     const screens = {
         upcoming: () => upcoming.show(box),
         clients: () => arg ? clients.showClient(box, arg === 'new' ? null : Number(arg)) : clients.show(box),
-        outbox: () => outbox.show(box),
+        outbox: () => outbox.show(box, arg === 'letters' ? 'letters' : ''),
         settings: () => S.role === 'admin' ? settings.show(box) : upcoming.show(box),
         staff: () => S.role === 'admin' ? settings.showStaff(box) : upcoming.show(box),
     };

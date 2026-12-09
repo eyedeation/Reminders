@@ -6,7 +6,8 @@ import * as api from './api.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { S } from './state.js';
 import { h, clear, toast, showError, modal, confirmBox, promptBox, niceTime, repeatText, UNIT, midType } from './ui.js';
-import { normType, STARTER_SETS, APPT_DEFAULTS } from './types.js';
+import { normType, STARTER_SETS, APPT_DEFAULTS, LETTER_DEFAULTS } from './types.js';
+import { lettersDocument, envelopeTestDocument, printDocument, ENVELOPE } from './print.js';
 
 // The standard wording - the same as _rm_default() in supabase/001_reminders.sql.
 export const DEFAULTS = {
@@ -35,6 +36,9 @@ function sample(text, typeName, appt = false) {
     return text.replace(/\{[A-Za-z_]+\}/g, k => (k in v ? v[k] : k));
 }
 
+/** Suggested client categories (Settings > Client categories > Quick add). */
+const CAT_IDEAS = ['NHS patient', 'Private patient', 'Plan member', 'Child', 'Exempt', 'Member', 'Customer'];
+
 const smsParts = n => n <= 160 ? 1 : Math.ceil(n / 153);
 const phList = () => PLACEHOLDERS.map(([k, d]) => h('span.ph', { title: d }, k));
 
@@ -55,6 +59,13 @@ export async function show(box) {
     let zones = ['Europe/London'];
     try { zones = Intl.supportedValuesOf('timeZone'); } catch { /* old browser */ }
     const tz = h('select.input', zones.map(z => h('option', { value: z, selected: z === (s.timeZone || 'Europe/London') }, z.replace(/_/g, ' '))));
+    const address = h('textarea.input', { rows: 4, value: s.address || '', placeholder: '1 High Street\nAnytown\nAB1 2CD' });
+    const logoBox = h('div.logobox');
+    // letters: templates and where the address goes (saved with "Save settings")
+    let letters = Array.isArray(s.letterTemplates) ? s.letterTemplates.filter(x => x && x.name) : [];
+    const lettersBox = h('div');
+    const envTop = inp(s.envelopeTop ?? ENVELOPE.top, { type: 'number', min: 20, max: 120, step: 1, class: 'tiny' });
+    const envLeft = inp(s.envelopeLeft ?? ENVELOPE.left, { type: 'number', min: 5, max: 120, step: 1, class: 'tiny' });
     const days = inp(s.defaultDaysBefore ?? 14, { type: 'number', min: 0, max: 365, class: 'tiny' });
     const sendHour = h('select.input.short', Array.from({ length: 16 }, (_, i) => i + 6).map(hr =>
         h('option', { value: hr, selected: Number(s.sendHour ?? 9) === hr }, `${hr % 12 || 12}${hr < 12 ? 'am' : 'pm'}`)));
@@ -76,9 +87,10 @@ export async function show(box) {
         smsLen.textContent = `About ${t.length} characters - ${smsParts(t.length)} text${smsParts(t.length) === 1 ? '' : 's'} per reminder (names and dates vary).`;
     };
     for (const el of [subj, body, sms, displayName, phone]) el.addEventListener('input', preview);
-    for (const el of [name, displayName, phone, replyTo, tz, days, sendHour, subj, body, sms]) el.addEventListener('input', changed);
+    for (const el of [name, displayName, phone, replyTo, tz, days, sendHour, subj, body, sms, address, envTop, envLeft]) el.addEventListener('input', changed);
 
     const smsBox = h('div');
+    const catBox = h('div');
     clear(box,
         h('div.screen-head', h('h1', 'Settings'), h('div.actions', unsaved, h('button.btn.primary', { onclick: save }, 'Save settings'))),
         h('div.panel', h('h2', 'Practice details'),
@@ -87,7 +99,9 @@ export async function show(box) {
                 h('label.field', h('span.lbl', 'Name used in messages (if different)'), displayName),
                 h('label.field', h('span.lbl', 'Phone number clients should call'), phone),
                 h('label.field', h('span.lbl', 'E-mail address for replies'), replyTo),
-                h('label.field', h('span.lbl', 'Time zone'), tz))),
+                h('label.field', h('span.lbl', 'Time zone'), tz),
+                h('label.field', h('span.lbl', 'Practice address (shown on letters)'), address),
+                h('div.field.wide', h('span.lbl', 'Logo'), logoBox))),
         h('div.panel',
             h('div.sectionhead.flush', h('h2', 'Kinds of reminder'),
                 h('div.inline', h('button.btn.small', { onclick: starterDialog }, 'Start from a ready-made set'),
@@ -98,6 +112,23 @@ export async function show(box) {
             h('div.form',
                 h('label.field', h('span.lbl', 'For anything else, send the reminder'), h('div.inline', days, ' days before it is due')),
                 h('label.field', h('span.lbl', 'Send automatic reminders from'), h('div.inline', sendHour, ' each day')))),
+        h('div.panel',
+            h('div.sectionhead.flush', h('h2', 'Client categories'),
+                h('button.btn.small.primary', { onclick: () => catDialog(null) }, '+ Add a category')),
+            h('p.help', 'Put each client in a category, e.g. NHS patient or Private patient, then pick it on the client\'s page ',
+                'and filter the client list by it. Changes here are saved straight away.'),
+            catBox),
+        h('div.panel',
+            h('div.sectionhead.flush', h('h2', 'Letters'),
+                h('div.inline', letters.length ? null : h('button.btn.small', { onclick: addStandardLetters }, 'Add the standard letters'),
+                    h('button.btn.small.primary', { onclick: () => letterDialog(null) }, '+ Add a letter template'))),
+            h('p.help', 'Clients whose reminders go by letter get one of these, printed from the Outbox (Letters to print) ',
+                'for a window envelope. Each kind of reminder can choose its letter; otherwise the first one here is used.'),
+            lettersBox,
+            h('div.form',
+                h('label.field', h('span.lbl', 'Address position (for your window envelopes)'),
+                    h('div.inline', envTop, ' mm from the top, ', envLeft, ' mm from the left')),
+                h('div.field', h('span.lbl', '\u00a0'), h('button.btn', { onclick: testEnvelope }, 'Print a test page')))),
         h('div.panel', h('h2', 'Standard wording'),
             h('p.help', 'Used for every "please book" kind of reminder that has no wording of its own. ',
                 '(Booked appointments without their own wording use built-in appointment wording - change it on the kind.) ',
@@ -115,6 +146,9 @@ export async function show(box) {
         h('div.panel', h('h2', 'Send a test'), testBox()));
     preview();
     drawKinds();
+    drawCats();
+    drawLogo();
+    drawLetters();
     drawSms();
 
     function drawKinds() {
@@ -144,6 +178,10 @@ export async function show(box) {
         const purpose = h('select.input', h('option', { value: 'recall' }, 'Ask them to book (e.g. a check-up is due)'),
             h('option', { value: 'appointment' }, 'Remind them of a booked appointment (date and time)'));
         purpose.value = k.purpose;
+        const letterSel = h('select.input', h('option', { value: '' }, letters.length ? `The first template (${letters[0].name})` : 'The built-in letter'),
+            letters.map(l => h('option', { value: l.name }, l.name)),
+            k.letterTemplate && !letters.some(l => l.name === k.letterTemplate) ? h('option', { value: k.letterTemplate }, k.letterTemplate + ' (missing)') : null);
+        letterSel.value = k.letterTemplate || '';
         const repeatField = h('label.field.wide');
         const repeats = h('select.input.short', h('option', { value: '' }, 'Just once'), h('option', { value: 'yes' }, 'Repeats every'));
         repeats.value = k.every ? 'yes' : '';
@@ -174,7 +212,8 @@ export async function show(box) {
                 h('label.field', h('span.lbl', 'Name'), kName),
                 h('label.field.wide', h('span.lbl', 'What it is for'), purpose),
                 repeatField,
-                h('label.field.wide', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before it is due'))),
+                h('label.field.wide', h('span.lbl', 'Send the reminder'), h('div.inline', before, ' days before it is due')),
+                h('label.field', h('span.lbl', 'Letter (for clients who get letters)'), letterSel)),
             h('h3.minor', 'Own wording (optional)'),
             h('p.help', 'Leave these empty to use the standard wording (or, for booked appointments, the appointment wording). Words you can use: ', phList()),
             h('div.two',
@@ -190,9 +229,173 @@ export async function show(box) {
         const appt = purpose.value === 'appointment';
         const nk = normType({ name: kName.value.trim(), purpose: purpose.value,
             every: !appt && repeats.value ? every.value : null, unit: !appt && repeats.value ? unit.value : null,
-            daysBefore: before.value, emailSubject: kSubj.value.trim(), emailBody: kBody.value.trim(), smsBody: kSms.value.trim() });
+            daysBefore: before.value, emailSubject: kSubj.value.trim(), emailBody: kBody.value.trim(), smsBody: kSms.value.trim(),
+            letterTemplate: letterSel.value });
         if (i === null) kinds.push(nk); else kinds[i] = nk;
         drawKinds(); changed();
+    }
+
+    // ---------------------------------------------------------------- client categories (saved straight away)
+    function drawCats() {
+        const cats = S.categories();
+        const ideas = CAT_IDEAS.filter(x => !cats.some(c => c.toLowerCase() === x.toLowerCase()));
+        clear(catBox,
+            cats.length ? h('table.grid', cats.map((c, i) => h('tr',
+                h('td', h('b', c)),
+                h('td.right',
+                    h('button.btn.small', { title: 'Move up', disabled: i === 0, onclick: () => saveCats(swap(cats, i, -1)) }, '↑'),
+                    h('button.btn.small', { title: 'Move down', disabled: i === cats.length - 1, onclick: () => saveCats(swap(cats, i, 1)) }, '↓'),
+                    h('button.btn.small', { onclick: () => catDialog(i) }, 'Rename'),
+                    h('button.btn.small.danger', { onclick: () => deleteCat(i) }, 'Delete')))))
+                : h('p.empty', 'No categories yet.'),
+            ideas.length ? h('div.inline.ideas', h('span.sub', 'Quick add:'),
+                ideas.map(x => h('button.chip', { type: 'button', onclick: () => saveCats([...cats, x]) }, '+ ' + x))) : null);
+    }
+    const swap = (list, i, d) => { const l = [...list]; [l[i], l[i + d]] = [l[i + d], l[i]]; return l; };
+
+    /** Save the list of categories (only that part of the settings). */
+    async function saveCats(list) {
+        const settings = { ...(S.practice.settings || {}), clientCategories: list };
+        try {
+            await api.updatePractice(S.practice.id, { settings });
+            S.practice.settings = settings;
+            s.clientCategories = list;
+            drawCats();
+            return true;
+        } catch (e) { showError(e); return false; }
+    }
+
+    /** Add (i = null) or rename a category. Renaming also changes it on every client. */
+    async function catDialog(i) {
+        const cats = S.categories();
+        const old = i === null ? '' : cats[i];
+        const n = await promptBox(i === null ? 'New client category' : 'Rename category', 'Category name', old, { placeholder: 'e.g. Private patient' });
+        if (n === null) return;
+        const name = n.trim();
+        if (!name || name === old) return;
+        if (cats.some((c, j) => j !== i && c.toLowerCase() === name.toLowerCase())) { toast('There is already a category with that name.', 'error'); return; }
+        if (i === null) { if (await saveCats([...cats, name])) toast('Category added.', 'ok'); return; }
+        try {
+            const moved = await api.renameCategory(S.practice.id, old, name);
+            const list = [...cats]; list[i] = name;
+            if (await saveCats(list)) toast(`Renamed${moved ? ` - ${moved} client${moved === 1 ? '' : 's'} updated` : ''}.`, 'ok');
+        } catch (e) { showError(e); }
+    }
+
+    async function deleteCat(i) {
+        const cats = S.categories();
+        if (!await confirmBox(`Delete the category "${cats[i]}"? Clients in it keep their details but will have no category.`, 'Delete', 'Cancel', true)) return;
+        try {
+            const cleared = await api.renameCategory(S.practice.id, cats[i], '');
+            if (await saveCats(cats.filter((_, j) => j !== i))) toast(`Deleted${cleared ? ` - ${cleared} client${cleared === 1 ? '' : 's'} now have no category` : ''}.`, 'ok');
+        } catch (e) { showError(e); }
+    }
+
+    // ---------------------------------------------------------------- logo (saved straight away)
+    function drawLogo() {
+        const url = (S.practice.settings || {}).logoUrl;
+        const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', hidden: true, onchange: () => upload(file.files[0]) });
+        const onEmail = h('input', { type: 'checkbox', checked: (S.practice.settings || {}).emailLogo === true,
+            onchange: () => saveSettingsPart({ emailLogo: onEmail.checked }).then(ok => ok && toast(onEmail.checked ? 'The logo will show at the top of e-mails.' : 'E-mails will go without the logo.', 'ok')) });
+        clear(logoBox,
+            url ? h('img.logoprev', { src: url, alt: 'Logo' }) : h('p.sub', 'No logo yet. A PNG or JPG up to 1 MB; a wide logo with a plain or see-through background looks best.'),
+            h('div.inline',
+                file,
+                h('button.btn.small', { onclick: () => file.click() }, url ? 'Change the logo' : 'Upload a logo'),
+                url ? h('button.btn.small.danger', { onclick: removeLogo }, 'Remove') : null,
+                url ? h('label.check', onEmail, ' Show it at the top of e-mails') : null),
+            url ? h('p.sub', 'It also shows in this app\'s top bar, and on letters whose template has "Show the logo" ticked.') : null);
+    }
+    async function upload(f) {
+        if (!f) return;
+        const old = (S.practice.settings || {}).logoUrl;
+        try {
+            toast('Uploading...');
+            const url = await api.uploadLogo(S.practice.id, f);
+            if (await saveSettingsPart({ logoUrl: url })) { if (old) api.removeLogoFile(old); toast('Logo saved.', 'ok'); }
+        } catch (e) { showError(e); }
+    }
+    async function removeLogo() {
+        const old = (S.practice.settings || {}).logoUrl;
+        if (!await confirmBox('Remove the logo from the app, e-mails and letters?', 'Remove', 'Cancel', true)) return;
+        if (await saveSettingsPart({ logoUrl: '', emailLogo: false })) { api.removeLogoFile(old); toast('Logo removed.', 'ok'); }
+    }
+    /** Save some settings at once (the logo), keeping the rest as last saved. */
+    async function saveSettingsPart(patch) {
+        const settings = { ...(S.practice.settings || {}), ...patch };
+        try {
+            await api.updatePractice(S.practice.id, { settings });
+            S.practice.settings = settings;
+            Object.assign(s, patch);
+            S.showLogo();
+            drawLogo();
+            return true;
+        } catch (e) { showError(e); return false; }
+    }
+
+    // ---------------------------------------------------------------- letter templates (saved with "Save settings")
+    function drawLetters() {
+        clear(lettersBox, letters.length ? h('table.grid', letters.map((l, i) => h('tr',
+            h('td', h('b', l.name), i === 0 ? h('span.sub', ' - used unless a kind of reminder picks another') : null),
+            h('td', l.showLogo === false ? h('span.sub', 'No logo') : h('span.sub', 'With logo')),
+            h('td.right',
+                h('button.btn.small', { title: 'Move up', disabled: i === 0, onclick: () => { [letters[i - 1], letters[i]] = [letters[i], letters[i - 1]]; drawLetters(); changed(); } }, '↑'),
+                h('button.btn.small', { title: 'Move down', disabled: i === letters.length - 1, onclick: () => { [letters[i + 1], letters[i]] = [letters[i], letters[i + 1]]; drawLetters(); changed(); } }, '↓'),
+                h('button.btn.small', { onclick: () => printSample(l) }, 'Print a sample'),
+                h('button.btn.small', { onclick: () => letterDialog(i) }, 'Change'),
+                h('button.btn.small.danger', { onclick: async () => {
+                    if (!await confirmBox(`Delete the letter "${l.name}"? Kinds of reminder that use it will use the first template instead.`, 'Delete', 'Cancel', true)) return;
+                    letters.splice(i, 1); drawLetters(); changed();
+                } }, 'Delete')))))
+            : h('p.empty', 'No letter templates yet - letters use the built-in wording. Add the standard letters to change it.'));
+    }
+    function addStandardLetters() {
+        letters = letters.concat(LETTER_DEFAULTS.filter(d => !letters.some(l => l.name.toLowerCase() === d.name.toLowerCase())).map(l => ({ ...l })));
+        drawLetters(); changed();
+        toast('Standard letters added - press Save settings to keep them.', 'ok');
+    }
+    /** The practice as it will be once saved (for previews and test prints). */
+    const draftPractice = () => ({ name: name.value.trim() || S.practice.name, settings: { ...(S.practice.settings || {}), displayName: displayName.value.trim(),
+        phone: phone.value.trim(), replyTo: replyTo.value.trim(), address: address.value.trim(),
+        envelopeTop: Number(envTop.value) || ENVELOPE.top, envelopeLeft: Number(envLeft.value) || ENVELOPE.left } });
+    const sampleLetter = (l, appt = false) => ({ address: 'Mrs Ann Smith\n1 High Street\nAnytown\nAB1 2CD',
+        body: sample(l.body, appt ? 'Appointment' : ((S.types()[0] || {}).name || 'Check-up'), appt), showLogo: l.showLogo !== false });
+    function testEnvelope() { printDocument(envelopeTestDocument(draftPractice())); }
+    function printSample(l) { printDocument(lettersDocument(draftPractice(), [sampleLetter(l, /appointment/i.test(l.name))])); }
+
+    async function letterDialog(i) {
+        const l = i === null ? { name: '', body: LETTER_DEFAULTS[0].body, showLogo: true } : letters[i];
+        const lName = h('input.input', { value: l.name, placeholder: 'e.g. Recall letter', autofocus: true });
+        const lLogo = h('input', { type: 'checkbox', checked: l.showLogo !== false });
+        const lBody = h('textarea.input', { rows: 14, value: l.body });
+        const appt = h('input', { type: 'checkbox', checked: /appointment/i.test(l.name) });
+        const frame = h('iframe.letterprev', { title: 'Letter preview' });
+        const draw = () => { frame.srcdoc = lettersDocument(draftPractice(), [sampleLetter({ body: lBody.value, showLogo: lLogo.checked }, appt.checked)]); };
+        for (const el of [lBody, lLogo, appt]) el.addEventListener('input', draw);
+        draw();
+        const ok = await modal(i === null ? 'New letter template' : 'Letter template: ' + l.name, [
+            h('div.two',
+                h('div',
+                    h('label.lbl', 'Name'), lName,
+                    h('label.check', lLogo, ' Show the logo (top left)'),
+                    h('label.lbl', 'The letter (the date, the patient\'s address and your practice details are added for you)'), lBody,
+                    h('p.help', 'Words you can use: ', phList())),
+                h('div',
+                    h('label.lbl', 'Preview'), h('div.letterwrap', frame),
+                    h('label.check', appt, ' Preview as an appointment (with a time)'))),
+        ], [{ text: 'Cancel', value: false }, { text: i === null ? 'Add' : 'OK', kind: 'primary', onClick: () => {
+            const nm = lName.value.trim();
+            if (!nm) { toast('Please give it a name.', 'error'); return false; }
+            if (letters.some((x, j) => j !== i && x.name.toLowerCase() === nm.toLowerCase())) { toast('There is already a letter with that name.', 'error'); return false; }
+            if (!lBody.value.trim()) { toast('Please write the letter.', 'error'); return false; }
+            return true;
+        } }], { wide: true }).done;
+        if (!ok) return;
+        const nl = { name: lName.value.trim(), body: lBody.value.replace(/\s+$/, ''), showLogo: lLogo.checked };
+        // kinds of reminder that used the old name follow the rename
+        if (i !== null && l.name !== nl.name) kinds = kinds.map(k => k.letterTemplate === l.name ? { ...k, letterTemplate: nl.name } : k);
+        if (i === null) letters.push(nl); else letters[i] = nl;
+        drawLetters(); drawKinds(); changed();
     }
 
     /** Load a ready-made set for a kind of organisation. */
@@ -216,6 +419,7 @@ export async function show(box) {
         if (how.value === 'replace') kinds = fresh;
         else kinds = kinds.concat(fresh.filter(k => !kinds.some(x => x.name.toLowerCase() === k.name.toLowerCase())));
         if (useWording.checked) { subj.value = set.standard.emailSubject; body.value = set.standard.emailBody; sms.value = set.standard.smsBody; preview(); }
+        if (!letters.length) { letters = LETTER_DEFAULTS.map(l => ({ ...l })); drawLetters(); }
         drawKinds(); changed();
         toast(`${set.label} set loaded - press Save settings to keep it.`, 'ok');
     }
@@ -226,6 +430,10 @@ export async function show(box) {
             reminderTypes: kinds,
             defaultDaysBefore: Math.max(0, Math.min(365, Number(days.value) || 0)),
             sendHour: Number(sendHour.value),
+            address: address.value.trim(),
+            letterTemplates: letters,
+            envelopeTop: Math.max(20, Math.min(120, Number(envTop.value) || ENVELOPE.top)),
+            envelopeLeft: Math.max(5, Math.min(120, Number(envLeft.value) || ENVELOPE.left)),
             emailSubject: subj.value.trim() === DEFAULTS.emailSubject ? '' : subj.value.trim(),
             emailBody: body.value.trim() === DEFAULTS.emailBody ? '' : body.value.trim(),
             smsBody: sms.value.trim() === DEFAULTS.smsBody ? '' : sms.value.trim(),
