@@ -114,6 +114,7 @@ export const messages = (pid, { status = '', channel = '', clientId = null, limi
     let q = sb.from('rm_messages').select('*, rm_clients(id, first_name, last_name)').eq('practice_id', pid);
     if (channel) q = q.eq('channel', channel);
     if (status === 'problems') q = q.in('status', ['failed', 'skipped']);
+    else if (status === 'waiting') q = q.in('status', ['queued', 'held', 'sending']);
     else if (status) q = q.eq('status', status);
     if (clientId) q = q.eq('client_id', clientId);
     return q.order('id', { ascending: false }).limit(limit).then(ok);
@@ -123,9 +124,14 @@ export const messageCounts = async pid => {
         .then(({ count: n, error }) => { if (error) throw error; return n || 0; });
     const letters = sb.from('rm_messages').select('id', { count: 'exact', head: true }).eq('practice_id', pid).eq('channel', 'letter').eq('status', 'queued')
         .then(({ count: n, error }) => { if (error) throw error; return n || 0; });
-    const [waiting, problems, toPrint] = await Promise.all([count(['queued', 'sending']), count(['failed']), letters]);
-    return { waiting: waiting - toPrint, problems, letters: toPrint };
+    const [waiting, problems, toPrint, held] = await Promise.all([count(['queued', 'sending']), count(['failed']), letters, count(['held'])]);
+    return { waiting: waiting - toPrint, problems, letters: toPrint, held };
 };
+/**
+ * This month's use against the plan's allowances:
+ * {plan, emails, texts, emails_used, texts_used, phone_texts, held_emails, held_texts, texts_via: 'service'|'phone', sender, next_month}
+ */
+export const usage = pid => sb.rpc('rm_usage', { p_practice: pid }).then(ok);
 /** Letters that have been printed: they move to Sent. Returns how many. */
 export const lettersPrinted = ids => sb.rpc('rm_letters_printed', { p_ids: ids }).then(ok);
 export const messageAction = (id, action) => sb.rpc('rm_message_action', { p_message: id, p_action: action }).then(ok);
@@ -155,6 +161,9 @@ export const newSmsKey = pid => sb.rpc('rm_new_sms_key', { p_practice: pid }).th
 /** Practice admin: a connection code for a new text phone (XXXX-XXXX, lasts 7 days, works once). */
 export const newSmsCode = pid => sb.rpc('rm_new_sms_code', { p_practice: pid }).then(ok);
 /** Anyone with the code (the phone set-up page): {state: waiting|connected|expired|unknown, practice, ...}. */
+/** Practice admin: e-mail the phone set-up link (the wording is made in the database). */
+export const sendPhoneLink = (pid, to, code, link) =>
+    sb.rpc('rm_send_phone_link', { p_practice: pid, p_to: to, p_code: code, p_link: link }).then(ok);
 export const smsCodeStatus = code => sb.rpc('rm_sms_code_status', { p_code: code }).then(ok);
 
 // ---------------------------------------------------------------- live updates

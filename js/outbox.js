@@ -8,11 +8,11 @@ import { h, clear, toast, showError, modal, confirmBox, niceTime, clientName, st
 import { lettersDocument, labelsDocument, printDocument, LABEL_SHEETS } from './print.js';
 
 const STATUS = {
-    queued: ['Waiting', 'later'], sending: ['Sending', 'due'], sent: ['Sent', 'sent'],
+    queued: ['Waiting', 'later'], held: ['Held till next month', 'due'], sending: ['Sending', 'due'], sent: ['Sent', 'sent'],
     failed: ['Not sent', 'bad'], cancelled: ['Cancelled', 'later'], skipped: ['Not sent', 'later'],
 };
 const CHANNEL_NAME = { email: 'E-mail', sms: 'Text', letter: 'Letter' };
-const FILTERS = [['', 'Everything'], ['queued', 'Waiting'], ['letters', 'Letters to print'], ['sent', 'Sent'], ['problems', 'Not sent']];
+const FILTERS = [['', 'Everything'], ['waiting', 'Waiting'], ['letters', 'Letters to print'], ['sent', 'Sent'], ['problems', 'Not sent']];
 
 /** A letter template from Settings by name (for "show the logo"). */
 const template = name => ((S.practice.settings || {}).letterTemplates || []).find(t => t && t.name === name) || {};
@@ -27,8 +27,8 @@ export async function show(box, startFilter = '') {
     clear(box,
         h('div.screen-head', h('h1', 'Outbox'),
             h('div.actions', h('button.btn', { onclick: async () => { await S.checkAndSend(false); load(); } }, 'Check & send now'))),
-        h('p.help', 'E-mails go out within a few minutes. Texts go from the practice\'s Android phone, which collects them every minute while it is on. ',
-            'Letters wait under "Letters to print".'),
+        h('p.help', 'E-mails and texts go out within a few minutes (texts from your own Android phone go while it is on). ',
+            'Anything over this month\'s allowance is held and goes at the start of next month. Letters wait under "Letters to print".'),
         tabs, bar, list);
     S.on('messages', load);
     load();
@@ -102,7 +102,7 @@ export function messageRow(m, reload, withClient = true) {
         e.stopPropagation();
         try {
             await api.messageAction(m.id, action);
-            if (action === 'retry' && m.channel === 'email') await api.sendEmailsNow(S.practice.id);
+            if (action === 'retry' && m.channel !== 'letter') await api.sendEmailsNow(S.practice.id);
             toast(action === 'retry' ? (letter ? 'Back in Letters to print.' : 'Trying again.') : 'Cancelled.', 'ok'); reload();
         } catch (err) { showError(err); }
     };
@@ -116,7 +116,7 @@ export function messageRow(m, reload, withClient = true) {
         h('td', h('span.state.' + cls, label), m.error ? h('div.sub.err', m.error) : null),
         h('td.right',
             ['failed', 'cancelled'].includes(m.status) ? h('button.btn.small', { onclick: e => act(e, 'retry') }, 'Try again') : null,
-            m.status === 'queued' ? h('button.btn.small', { onclick: e => act(e, 'cancel') }, 'Cancel') : null));
+            ['queued', 'held'].includes(m.status) ? h('button.btn.small', { onclick: e => act(e, 'cancel') }, 'Cancel') : null));
 }
 
 function view(m, reload) {

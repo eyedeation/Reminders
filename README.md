@@ -32,12 +32,24 @@ When a reminder is due, the client gets an e-mail and/or a text.
 * Practice admins see their subscription on the CRM's **My account** page, and can renew it online with Stripe there,
   the same as Cafe admins.
 
-### Pricing (a suggestion, set per customer in the CRM)
+### Plans (tiers) and monthly allowances
 
-Prices live on each licence in the CRM (**Plan**, **Price**, **Billing period**, **Max sites** = practices), so
-nothing in the app needs changing. A starting point: a 30-day **Trial**, then **£15 a month** or **£150 a year** per
-practice. Texts cost nothing extra from EyeDeation (they use the practice's own SIM). E-mail is free up to
-Resend's monthly allowance (3,000 on its free plan).
+The Reminders plans are in the CRM's plans list (`app_plans`, made by `supabase/009_tiers_and_texts.sql`), each with a
+30-day trial. EyeDeation pays for the e-mails and texts; the practice just pays the subscription.
+
+| Plan | Price | E-mails a month | Texts |
+|---|---|---|---|
+| Tier 1 - Own phone | £15/month | 100 | unlimited, from the practice's own Android phone |
+| Tier 2 - Texts included | £25/month | 100 | 100 a month sent by EyeDeation (or their own phone) |
+| Tier 3 - More texts | £35/month | 200 | 200 a month sent by EyeDeation (or their own phone) |
+
+* A practice's tier comes from its organisation's Reminders licence (its plan, or a plan with the same name). A licence
+  with no matching plan gets Tier 1's allowances.
+* Allowances run per calendar month. Anything over is **held** in the Outbox and goes on the 1st of next month.
+  Test messages, phone set-up e-mails, letters and the practice's own phone's texts don't count.
+* To give one practice different allowances, set `rm_practices.limits_override`, e.g. `{"texts": 300}`.
+* The CRM's Reminders tab shows each practice's plan and this month's e-mails and texts.
+* Texts by EyeDeation go through **The SMS Works** (UK), from the practice's name (Settings → Texts, up to 11 letters).
 
 ## What's in the app
 
@@ -84,6 +96,15 @@ This has been tested against a local copy of the database built from Virtual Wai
    Editor. From then on, reminders are checked and e-mails sent every 15 minutes.
 
 Until this is done, e-mails wait in the Outbox. They're sent once it's set up.
+
+### 2b. Texts sent by EyeDeation (The SMS Works)
+
+1. Open an account at https://thesmsworks.co.uk and buy some credit.
+2. In its dashboard, find the **API key** (a long "JWT" token) and copy it.
+3. Supabase → **Edge Functions → Secrets**: add `SMSWORKS_API_KEY` = the key. Paste it exactly as shown.
+4. Settings → Send a test → **Text** (on a Tier 2 or 3 practice) to check it works.
+
+Until the key is added, texts for EyeDeation to send wait in the Outbox.
 
 ### 3. Hosting
 

@@ -13,6 +13,7 @@ export const S = {
     displayName: '',
     content: null,         // the screen area
     counts: { waiting: 0, problems: 0 },
+    usage: null,          // this month's use against the plan (api.usage)
 
     /** Today's date at the practice. */
     today() { return todayIn(this.set('timeZone', 'Europe/London')); },

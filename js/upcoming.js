@@ -65,16 +65,26 @@ export async function show(box) {
     async function drawStatus() {
         let c = S.counts;
         try { c = await api.messageCounts(S.practice.id); } catch { /* keep the last */ }
+        let u = S.usage;
+        try { u = S.usage = await api.usage(S.practice.id); } catch { /* keep the last */ }
         const seen = S.practice.sms_seen_at;
         const phoneOk = seen && (Date.now() - new Date(seen)) < 30 * 60000;
+        const service = u && u.texts_via === 'service';
         clear(status,
             h('a.stat', { href: '#outbox' }, h('b', String(c.waiting)), ' waiting to go'),
             c.letters ? h('a.stat.warn', { href: '#outbox/letters' }, h('b', String(c.letters)), ` letter${c.letters === 1 ? '' : 's'} to print`) : null,
             c.problems ? h('a.stat.bad', { href: '#outbox' }, h('b', String(c.problems)), ' not sent - check the Outbox') : null,
-            h('span.stat' + (phoneOk ? '' : '.warn'), { title: 'The Android phone that sends the texts' },
-                S.practice.sms_key_hash
-                    ? (phoneOk ? 'Text phone connected' : 'Text phone last seen ' + (seen ? niceTime(seen) : 'never'))
-                    : 'Texts: no phone set up yet' + (S.role === 'admin' ? ' (Settings)' : '')));
+            c.held ? h('a.stat.warn', { href: '#outbox/waiting', title: 'Over this month\'s allowance' },
+                h('b', String(c.held)), ` held till ${u ? u.next_month : 'next month'}`) : null,
+            u ? h('span.stat' + (u.emails_used >= u.emails ? '.warn' : ''), { title: `This month, on ${u.plan || 'your plan'}` },
+                `This month: ${u.emails_used} of ${u.emails} e-mails`,
+                service ? ` · ${u.texts_used} of ${u.texts} texts` : '') : null,
+            service
+                ? h('span.stat', { title: 'Texts are sent for you by EyeDeation, from ' + u.sender }, 'Texts sent by EyeDeation')
+                : h('span.stat' + (phoneOk ? '' : '.warn'), { title: 'The Android phone that sends the texts' },
+                    S.practice.sms_key_hash
+                        ? (phoneOk ? 'Text phone connected' : 'Text phone last seen ' + (seen ? niceTime(seen) : 'never'))
+                        : 'Texts: no phone set up yet' + (S.role === 'admin' ? ' (Settings)' : '')));
     }
 }
 

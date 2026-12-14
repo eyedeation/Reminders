@@ -188,6 +188,7 @@ S.checkAndSend = async (quiet = false) => {
         const r = await api.sendEmailsNow(S.practice.id);
         if (!quiet || n) toast(n ? `${n} reminder message${n === 1 ? '' : 's'} queued.` : 'Nothing new is due.', 'ok');
         if (r && r.failed) toast(`${r.failed} e-mail${r.failed === 1 ? '' : 's'} could not be sent - see Outbox.`, 'error');
+        if (r && r.texts && r.texts.failed) toast(`${r.texts.failed} text${r.texts.failed === 1 ? '' : 's'} could not be sent - see Outbox.`, 'error');
     } catch (e) { if (!quiet) showError(e); }
     refreshCounts();
 };

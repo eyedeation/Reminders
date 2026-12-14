@@ -264,3 +264,9 @@ ol.steps p, ol.steps ul { margin: 8px 0; }
 ol.steps ul { padding-left: 18px; color: var(--neutral); font-size: .95em; }
 ol.steps .btn.big { width: 100%; margin: 6px 0; }
 .help.foot { text-align: center; }
+
+/* ---------------------------------------------------------------- texts: sent for you, or the practice's phone */
+.choices { display: grid; gap: 8px; margin: 10px 0 14px; }
+.check.choice { white-space: normal; align-items: flex-start; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.check.choice input { flex: none; margin-top: 1px; }
+.check.choice:has(input:checked) { border-color: var(--primary); background: #eef8f1; }

@@ -4,6 +4,7 @@
 // ============================================================================
 import * as api from './api.js';
 import { S } from './state.js';
+import { ACCOUNT_URL } from './config.js';
 import { h, clear, toast, showError, modal, confirmBox, promptBox, niceTime, repeatText, UNIT, midType } from './ui.js';
 import { normType, STARTER_SETS, APPT_DEFAULTS, LETTER_DEFAULTS } from './types.js';
 import { drawQr } from './qr.js';
@@ -142,7 +143,7 @@ export async function show(box) {
                 h('div', h('label.lbl', 'Text message'), sms, smsLen,
                     h('div', h('button.btn.small', { onclick: () => { sms.value = DEFAULTS.smsBody; preview(); changed(); } }, 'Use the built-in wording'))),
                 h('div', h('label.lbl', 'Example'), prevSms))),
-        h('div.panel', h('h2', 'Texts: the practice\'s Android phone'), smsBox),
+        h('div.panel', h('h2', 'Texts'), smsBox),
         h('div.panel', h('h2', 'Send a test'), testBox()));
     preview();
     drawKinds();
@@ -450,11 +451,58 @@ export async function show(box) {
         } catch (e) { showError(e); }
     }
 
-    function drawSms() {
+    /** Texts: the plan, this month's use, sent by EyeDeation or the practice's own phone. */
+    async function drawSms() {
+        let u = S.usage;
+        try { u = S.usage = await api.usage(S.practice.id); } catch { /* keep the last */ }
+        const allowance = u ? u.texts : 0;
+        const service = u && u.texts_via === 'service';
+        const choose = async via => {
+            if (await saveSettingsPart({ textsVia: via })) {
+                toast(via === 'service' ? 'Texts will be sent for you by EyeDeation.' : 'Texts will go from your own Android phone.', 'ok');
+                drawSms();
+            }
+        };
+        const radio = (via, ...label) => h('label.check.choice',
+            h('input', { type: 'radio', name: 'textsVia', checked: (u && u.texts_via) === via, onchange: () => choose(via) }), h('span', label));
+        clear(smsBox,
+            u ? h('p', 'Your plan: ', h('b', u.plan || '(not set)'), ` · this month: ${u.emails_used} of ${u.emails} e-mails`,
+                allowance ? `, ${u.texts_used} of ${allowance} texts sent for you` : '',
+                u.phone_texts ? `, ${u.phone_texts} texts from your phone` : '') : null,
+            u && (u.held_emails || u.held_texts) ? h('p.help.warn', `${u.held_emails + u.held_texts} message(s) are over this month's allowance and will go on ${u.next_month}. `,
+                h('a', { href: ACCOUNT_URL, target: '_blank', rel: 'noopener' }, 'A bigger plan'), ' sends more each month.') : null,
+            allowance > 0
+                ? h('div.choices',
+                    radio('service', h('b', 'Send them for us'), ` - up to ${allowance} texts a month are included, no phone needed. `,
+                        `Over that, texts wait until ${u.next_month}.`),
+                    radio('phone', h('b', 'From our own Android phone'), ' - unlimited, from the phone\'s SIM card. The phone needs the free Reminders SMS app.'))
+                : h('p.help', 'Your plan sends texts from your own Android phone (unlimited). Tier 2 and Tier 3 include texts sent for you, with no phone needed: ',
+                    h('a', { href: ACCOUNT_URL, target: '_blank', rel: 'noopener' }, 'change the plan'), ' or ask EyeDeation.'),
+            service ? senderBox(u) : phoneBox());
+    }
+
+    /** The name texts come from, when EyeDeation sends them. */
+    function senderBox(u) {
+        const inp = h('input.input.short', { value: (S.practice.settings || {}).smsSender || u.sender, maxLength: 11, placeholder: 'e.g. SmithDental', style: { maxWidth: '220px' } });
+        const save = async () => {
+            const v = inp.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 11);
+            if (v.length < 3 || !/[A-Za-z]/.test(v)) { toast('Use 3 to 11 letters or numbers (no spaces), with at least one letter.', 'error'); return; }
+            inp.value = v;
+            if (await saveSettingsPart({ smsSender: v })) { toast('Saved - texts will come from ' + v + '.', 'ok'); drawSms(); }
+        };
+        return h('div',
+            h('label.lbl', 'Texts come from'),
+            h('div.row', inp, h('button.btn', { onclick: save }, 'Save')),
+            h('p.help', 'Up to 11 letters or numbers, no spaces. Clients can\'t reply to a name, so the message should give your phone number ',
+                '(the standard wording does).'));
+    }
+
+    /** The practice's own Android phone. */
+    function phoneBox() {
         const p = S.practice;
         const seen = p.sms_seen_at;
         const live = seen && (Date.now() - new Date(seen)) < 30 * 60000;
-        clear(smsBox,
+        return h('div',
             h('p.help', 'Texts are sent from an ordinary Android phone with a SIM card, kept at the practice and plugged in. ',
                 'Clients see the phone\'s own number, and texts cost whatever that SIM\'s plan charges (many plans include unlimited texts). ',
                 'The phone needs the free "Reminders SMS" app: the set-up link below has it, with step-by-step instructions.'),
@@ -467,19 +515,26 @@ export async function show(box) {
                     p.sms_key_hash ? 'Set up a different phone' : 'Set up the text phone')));
     }
 
+    /** Send the set-up link by e-mail through the practice's own e-mail sending (no e-mail program needed). */
+    async function emailLink(code, link) {
+        const s = S.practice.settings || {};
+        const to = await promptBox('E-mail the set-up link', 'Send it to (someone who can open it on the Android phone):',
+            s.replyTo || S.user.email, { type: 'email', ok: 'Send', placeholder: 'e-mail address' });
+        if (!to || !to.trim()) return;
+        try {
+            await api.sendPhoneLink(S.practice.id, to.trim(), code, link);
+            const r = await api.sendEmailsNow(S.practice.id);
+            if (r && r.configured === false) { toast('Queued - but e-mail sending isn\'t set up yet. It is in the Outbox.', 'error'); return; }
+            toast(`Set-up link e-mailed to ${to.trim()}.`, 'ok');
+        } catch (e) { showError(e); }
+    }
+
     /** Make a connection code and show the link to send to whoever has the phone. */
     async function setUpPhone() {
         let code;
         try { code = await api.newSmsCode(S.practice.id); } catch (e) { showError(e); return; }
         const link = new URL('phone.html?c=' + code.replace('-', ''), location.href).href;
         const until = new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-        const name = (S.practice.settings || {}).displayName || S.practice.name;
-        const mail = 'Hello,\n\n' +
-            `To send ${name}'s reminder texts from an Android phone:\n\n` +
-            `1. On the phone, open this link in Chrome:\n${link}\n\n` +
-            '2. Follow the steps on that page: download the "Reminders SMS" app, install it, then tap "Connect this phone". Nobody needs to sign in on the phone.\n\n' +
-            'Use a phone that stays at the practice, plugged in, switched on and with signal. Clients will see its number.\n\n' +
-            `If the app asks for a connection code, it is ${code}. The link works once and runs out on ${until}.\n`;
         const qr = h('div.qr');
         drawQr(qr, link);
         const isAndroid = /Android/i.test(navigator.userAgent);
@@ -495,11 +550,7 @@ export async function show(box) {
                 S.practice.sms_key_hash ? 'The phone connected now keeps sending texts until the new one is connected.' : ''),
         ], [
             { text: 'Copy the link', onClick: () => { navigator.clipboard.writeText(link).then(() => toast('Link copied.', 'ok')); return false; } },
-            { text: 'E-mail it', onClick: () => {
-                location.href = 'mailto:' + encodeURIComponent((S.practice.settings || {}).replyTo || '') +
-                    '?subject=' + encodeURIComponent(`Set up ${name}'s text phone`) + '&body=' + encodeURIComponent(mail);
-                return false;
-            } },
+            { text: 'E-mail it', onClick: () => { emailLink(code, link); return false; } },
             isAndroid ? { text: 'Use THIS phone', onClick: () => { location.href = link; return false; } } : null,
             { text: 'Done', kind: 'primary', value: true },
         ].filter(Boolean));
@@ -512,11 +563,14 @@ export async function show(box) {
         return h('div.row', ch, to, h('button.btn', { onclick: async () => {
             try {
                 await api.sendTest(S.practice.id, ch.value, to.value);
-                if (ch.value === 'email') {
+                const service = S.usage && S.usage.texts_via === 'service';
+                if (ch.value === 'email' || service) {
                     const r = await api.sendEmailsNow(S.practice.id);
-                    if (r && r.configured === false) { toast('Queued - but e-mail sending isn\'t set up yet (see the README). It is in the Outbox.', 'error'); return; }
+                    if (ch.value === 'email' && r && r.configured === false) { toast('Queued - but e-mail sending isn\'t set up yet (see the README). It is in the Outbox.', 'error'); return; }
+                    if (ch.value === 'sms' && r && r.texts && r.texts.configured === false) { toast('Queued - but text sending isn\'t set up yet (the SMS Works key). It is in the Outbox.', 'error'); return; }
                 }
-                toast(ch.value === 'email' ? 'Test e-mail sent - see the Outbox.' : 'Test text queued - the phone will send it within a minute.', 'ok');
+                toast(ch.value === 'email' ? 'Test e-mail sent - see the Outbox.'
+                    : service ? 'Test text sent - see the Outbox.' : 'Test text queued - the phone will send it within a minute.', 'ok');
             } catch (e) { showError(e); }
         } }, 'Send test'));
     }
