@@ -17,3 +17,4 @@ android-sms-gateway/.idea/
 
 # ...except the text phone app on the website, for practices to download (phone.html)
 !download/Reminders-SMS.apk
+android-sms-gateway/app/release/
