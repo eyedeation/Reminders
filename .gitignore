@@ -14,3 +14,6 @@ android-sms-gateway/app/build/
 android-sms-gateway/local.properties
 android-sms-gateway/.idea/
 *.apk
+
+# ...except the text phone app on the website, for practices to download (phone.html)
+!download/Reminders-SMS.apk

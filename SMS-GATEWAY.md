@@ -11,41 +11,58 @@ phone, and reports back to the Outbox whether it went.
 * The phone signs in with a key that only lets it collect and report texts for its practice. It can't read clients,
   and a new key from Settings stops the old one working.
 
-## 1. Build the app (once, on your PC)
+## How a practice sets up its phone (nobody needs to visit)
+
+1. The practice admin (on a PC) goes to **Settings → Texts → Set up the text phone**. A set-up link and a QR code
+   appear, e.g. `https://remind.eyedeation.com/phone.html?c=K7MP4QX2`. **E-mail it** sends it to whoever has the phone
+   (or EyeDeation can make the link and send it).
+2. On the Android phone, they open the link in Chrome. The page (`phone.html`) walks them through it, with the
+   usual warnings explained (Chrome's "might be harmful", "install unknown apps", Samsung's Auto Blocker, Play Protect):
+   **Download** → **Install** → allow texts → **Connect this phone**.
+3. "Connect this phone" opens the app with the code (`rmsms://pair?code=...`); the app swaps it for its own key
+   (`rm_sms_pair`, update 7). The page changes to **✓ Connected** by itself. Nobody signs in on the phone.
+
+* A link works **once** and lasts **7 days**. Making a new one replaces an unused one.
+* The phone connected now keeps working until the new phone uses its code.
+* If the "Connect" button does nothing, the app can take the code typed in (it is shown on the page and in Settings).
+* The phone's key is never shown to anyone. If the phone is lost, set up a different phone: the old one stops when
+  the new one connects.
 
 Google Play doesn't allow apps like this (only an app chosen as the phone's main messaging app may send texts by
-itself), so it is installed directly instead.
+itself), so practices download it from this website instead: `download/Reminders-SMS.apk`.
 
-1. Install **Android Studio** (free): https://developer.android.com/studio
-2. **File → Open** → choose the `android-sms-gateway` folder. Let it finish setting up (the first time downloads a lot).
-   If it offers to upgrade the Android Gradle plugin, that's fine.
-3. **Build → Build App Bundle(s) / APK(s) → Build APK(s)**. When it finishes, click **locate**. The file is
-   `app/build/outputs/apk/debug/app-debug.apk`.
+## Putting a new copy of the app on the website (EyeDeation)
 
-(For a long-lasting install, use **Build → Generate Signed App Bundle / APK** with your own key. Then updates
-install over the top without losing the connection.)
+The copy on the website must always be signed with **the same key**, so phones can install updates over the top
+and stay connected. Make the key once and keep it safe.
 
-## 2. Install it on the practice's phone
+**Once - make the signing key:**
 
-1. Copy `app-debug.apk` to the phone (e-mail it to yourself, a USB cable, or Google Drive) and open it.
-2. Android asks to allow installing from that source. Allow it, then **Install**.
-3. Open **Reminders SMS**. Allow it to **send SMS messages** and to **show notifications**. Tap
-   **Keep running in the background** and choose **Allow** / **Unrestricted**.
+1. Android Studio → open the `android-sms-gateway` folder → **Build → Generate Signed App Bundle or APK** → **APK** → Next.
+2. **Create new...** Key store path: somewhere **outside** the ReminderApp WEB folder, e.g.
+   `C:\Software Development\Eyedeation\Keys\reminders-sms.jks`. Choose a password (the same one for the key is fine),
+   alias `reminders-sms`, and your name / EyeDeation under Certificate. OK.
+3. **Back up the .jks file and its password** (e.g. in your password manager). Without them, phones would have to
+   uninstall the app and connect again to get an update.
 
-## 3. Connect it to the practice
+**Each new version:**
 
-Either:
+1. In `android-sms-gateway/app/build.gradle.kts` add 1 to `versionCode` and change `versionName` (e.g. 2 → 3, "1.1" → "1.2").
+2. **Build → Generate Signed App Bundle or APK → APK**, choose the key, **release**, **Create**.
+3. Copy `android-sms-gateway/app/release/app-release.apk` to `download/Reminders-SMS.apk` (replace the old one).
+4. Run **FinishWork.bat**. Netlify puts it on the website a minute later.
 
-* **Easiest:** on the same phone, open the Reminders website, sign in as the Practice admin, go to **Settings →
-  Texts → Connect THIS phone**. The app opens and connects itself.
+Phones don't update themselves: to update one, open `remind.eyedeation.com/phone.html` on it, download and install
+again (it keeps its connection), or send the practice a new set-up link.
 
-Or:
+(A copy installed straight from Android Studio with the ▶ button is signed with Android Studio's own test key: before
+installing the website copy on that phone, uninstall it, then connect again.)
 
-* On a PC: **Settings → Set up the text phone**. A key is shown (it starts `rmsms_`). Type or paste it into the app's
-  key box and tap **Save the key**.
+## What the phone needs
 
-The app then shows the practice name and "Connected", with a notification that stays while it is working. In the
-website, Settings and **Due soon** show "Text phone connected". Use **Settings → Send a test → Text** to try it.
+* Android 8 or newer, a SIM with texts, internet (Wi-Fi is fine), **left on and plugged in**.
+* In the app: permission to **send SMS** and **show notifications**, and **Keep running in the background** → Allow.
+* After a restart, the app starts by itself if it was switched on.
 
 ## If texts aren't going
 

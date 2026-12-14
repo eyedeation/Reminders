@@ -1,0 +1,38 @@
+# The website is the files in this folder. These parts are for building, not for visitors,
+# so the site answers "not found" for them.
+[[redirects]]
+  from = "/android-sms-gateway/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/supabase/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.github/*"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/FinishWork.bat"
+  to = "/not-found"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/StartWork.bat"
+  to = "/not-found"
+  status = 404
+  force = true
+
+# The text phone app that practices download (phone.html links to it)
+[[headers]]
+  for = "/download/Reminders-SMS.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Cache-Control = "no-cache"

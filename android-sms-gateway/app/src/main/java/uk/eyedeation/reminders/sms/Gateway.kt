@@ -54,6 +54,20 @@ object Gateway {
         return if (p.getString("sentDay", "") == today) p.getInt("sentCount", 0) else 0
     }
 
+    /**
+     * Swap a connection code (from the practice's set-up link) for this phone's own key.
+     * Saves the key and switches sending on. Returns the practice name. Runs on a background thread.
+     */
+    fun pair(c: Context, code: String, info: String): String {
+        val reply = JSONObject(rpc(c, "rm_sms_pair", JSONObject().put("p_code", code).put("p_info", info)))
+        val error = reply.optString("error", "")
+        if (error.isNotBlank()) throw RuntimeException(error)
+        val key = reply.getString("key")
+        val practice = reply.optString("practice", "")
+        prefs(c).edit().putString("key", key).putString("practice", practice).putBoolean("enabled", true).apply()
+        return practice
+    }
+
     /** Call a database function (Supabase RPC) with the public key. Returns the reply as text. */
     fun rpc(c: Context, name: String, body: JSONObject): String {
         val conn = URL("${url(c)}/rest/v1/rpc/$name").openConnection() as HttpURLConnection

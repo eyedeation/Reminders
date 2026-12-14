@@ -3,10 +3,10 @@
 //  phone) and Staff.
 // ============================================================================
 import * as api from './api.js';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { S } from './state.js';
 import { h, clear, toast, showError, modal, confirmBox, promptBox, niceTime, repeatText, UNIT, midType } from './ui.js';
 import { normType, STARTER_SETS, APPT_DEFAULTS, LETTER_DEFAULTS } from './types.js';
+import { drawQr } from './qr.js';
 import { lettersDocument, envelopeTestDocument, printDocument, ENVELOPE } from './print.js';
 
 // The standard wording - the same as _rm_default() in supabase/001_reminders.sql.
@@ -454,38 +454,55 @@ export async function show(box) {
         const p = S.practice;
         const seen = p.sms_seen_at;
         const live = seen && (Date.now() - new Date(seen)) < 30 * 60000;
-        const isAndroid = /Android/i.test(navigator.userAgent);
         clear(smsBox,
             h('p.help', 'Texts are sent from an ordinary Android phone with a SIM card, kept at the practice and plugged in. ',
                 'Clients see the phone\'s own number, and texts cost whatever that SIM\'s plan charges (many plans include unlimited texts). ',
-                'The phone needs the "Reminders SMS" app (see SMS-GATEWAY.md).'),
+                'The phone needs the free "Reminders SMS" app: the set-up link below has it, with step-by-step instructions.'),
             p.sms_key_hash
                 ? h('p', live ? h('span.state.sent', 'Connected') : h('span.state.bad', 'Not connected'), ' ',
                     seen ? `Last checked in ${niceTime(seen)}` : 'The phone has not checked in yet.', p.sms_info ? ` · ${p.sms_info}` : '')
                 : h('p', h('span.state.later', 'No phone set up yet')),
             h('div.row',
-                isAndroid ? h('button.btn.primary', { onclick: () => connect(true) }, 'Connect THIS phone') : null,
-                h('button.btn', { onclick: () => connect(false) }, p.sms_key_hash ? 'Connect a different phone (new key)' : 'Set up the text phone')));
+                h('button.btn' + (p.sms_key_hash ? '' : '.primary'), { onclick: setUpPhone },
+                    p.sms_key_hash ? 'Set up a different phone' : 'Set up the text phone')));
     }
 
-    async function connect(here) {
-        if (S.practice.sms_key_hash && !await confirmBox('Make a new key? The phone that is connected now will stop sending texts until it has the new key.', 'Make a new key')) return;
-        let key;
-        try { key = await api.newSmsKey(S.practice.id); } catch (e) { showError(e); return; }
-        S.practice.sms_key_hash = 'set'; S.practice.sms_seen_at = null;
-        const link = `rmsms://setup?url=${encodeURIComponent(SUPABASE_URL)}&anon=${encodeURIComponent(SUPABASE_ANON_KEY)}&key=${encodeURIComponent(key)}`;
-        drawSms();
-        if (here) { location.href = link; return; }
-        modal('Connect the text phone', [
-            h('p', 'On the Android phone:'),
-            h('ol',
-                h('li', 'Install the "Reminders SMS" app (see SMS-GATEWAY.md).'),
-                h('li', 'Either open this Reminders website on the phone, sign in and choose Settings ▸ ', h('b', 'Connect THIS phone'), ' (easiest), or'),
-                h('li', 'open the SMS app and type this key into it:')),
-            h('pre.key', key),
-            h('p.help', 'The key is only shown now. If it is lost, make a new one.'),
-        ], [{ text: 'Copy the key', onClick: () => { navigator.clipboard.writeText(key).then(() => toast('Copied.', 'ok')); return false; } },
-            { text: 'Done', kind: 'primary', value: true }]);
+    /** Make a connection code and show the link to send to whoever has the phone. */
+    async function setUpPhone() {
+        let code;
+        try { code = await api.newSmsCode(S.practice.id); } catch (e) { showError(e); return; }
+        const link = new URL('phone.html?c=' + code.replace('-', ''), location.href).href;
+        const until = new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+        const name = (S.practice.settings || {}).displayName || S.practice.name;
+        const mail = 'Hello,\n\n' +
+            `To send ${name}'s reminder texts from an Android phone:\n\n` +
+            `1. On the phone, open this link in Chrome:\n${link}\n\n` +
+            '2. Follow the steps on that page: download the "Reminders SMS" app, install it, then tap "Connect this phone". Nobody needs to sign in on the phone.\n\n' +
+            'Use a phone that stays at the practice, plugged in, switched on and with signal. Clients will see its number.\n\n' +
+            `If the app asks for a connection code, it is ${code}. The link works once and runs out on ${until}.\n`;
+        const qr = h('div.qr');
+        drawQr(qr, link);
+        const isAndroid = /Android/i.test(navigator.userAgent);
+        modal('Set up the text phone', [
+            h('p', 'Send this link to whoever has the Android phone that will send the texts. On the phone, they open it, ',
+                'download the app and connect it. ', h('b', 'Nobody needs to sign in on the phone.')),
+            h('div.phonelink', qr, h('div',
+                h('p.sub', 'Set-up link (or scan the code with the phone\'s camera):'),
+                h('pre.key', link),
+                h('p.sub', 'Connection code, if the app asks:'),
+                h('div.paircode', code))),
+            h('p.help', `The link works once and runs out on ${until}. `,
+                S.practice.sms_key_hash ? 'The phone connected now keeps sending texts until the new one is connected.' : ''),
+        ], [
+            { text: 'Copy the link', onClick: () => { navigator.clipboard.writeText(link).then(() => toast('Link copied.', 'ok')); return false; } },
+            { text: 'E-mail it', onClick: () => {
+                location.href = 'mailto:' + encodeURIComponent((S.practice.settings || {}).replyTo || '') +
+                    '?subject=' + encodeURIComponent(`Set up ${name}'s text phone`) + '&body=' + encodeURIComponent(mail);
+                return false;
+            } },
+            isAndroid ? { text: 'Use THIS phone', onClick: () => { location.href = link; return false; } } : null,
+            { text: 'Done', kind: 'primary', value: true },
+        ].filter(Boolean));
     }
 
     function testBox() {

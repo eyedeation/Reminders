@@ -152,6 +152,10 @@ export async function removeLogoFile(url) {
 // ---------------------------------------------------------------- SMS gateway phone
 
 export const newSmsKey = pid => sb.rpc('rm_new_sms_key', { p_practice: pid }).then(ok);
+/** Practice admin: a connection code for a new text phone (XXXX-XXXX, lasts 7 days, works once). */
+export const newSmsCode = pid => sb.rpc('rm_new_sms_code', { p_practice: pid }).then(ok);
+/** Anyone with the code (the phone set-up page): {state: waiting|connected|expired|unknown, practice, ...}. */
+export const smsCodeStatus = code => sb.rpc('rm_sms_code_status', { p_code: code }).then(ok);
 
 // ---------------------------------------------------------------- live updates
 

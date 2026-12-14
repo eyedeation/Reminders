@@ -106,23 +106,27 @@ class MainActivity : Activity() {
 
         col.addView(text(16f, true, navy).apply { text = "\nConnect to the practice"; })
         col.addView(text(14f).apply {
-            text = "Easiest: open the Reminders website on this phone, sign in as the practice admin and choose " +
-                "Settings ▸ Connect THIS phone. Or paste the key from Settings ▸ Set up the text phone here:"
+            text = "Go back to the set-up page from your practice's link and tap \"Connect this phone\". " +
+                "Or type the connection code from that page here:"
         })
         keyBox = EditText(this).apply {
-            hint = "rmsms_..."; setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setText(Gateway.key(this@MainActivity))
+            hint = "e.g. K7MP-4QX2"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
         col.addView(keyBox)
-        col.addView(button("Save the key") {
+        col.addView(button("Connect") {
             val k = keyBox.text.toString().trim()
-            if (!k.startsWith("rmsms_")) { toast("That doesn't look like a Reminders SMS key (it starts rmsms_)."); return@button }
-            connect(null, null, k)
+            when {
+                k.startsWith("rmsms_") -> connect(null, null, k)
+                k.replace(Regex("[^A-Za-z0-9]"), "").length == 8 -> pairCode(k)
+                else -> toast("The connection code has 8 letters and numbers, like K7MP-4QX2.")
+            }
         })
 
         col.addView(text(16f, true, navy).apply { text = "\nWhat has happened" })
         logView = text(12f).apply { typeface = Typeface.MONOSPACE; gravity = Gravity.START }
         col.addView(logView)
+        col.addView(text(12f).apply { text = "\nReminders SMS ${appVersion()} · EyeDeation" })
 
         return ScrollView(this).apply { addView(col) }
     }
@@ -144,10 +148,16 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- connecting
 
-    /** rmsms://setup?url=...&anon=...&key=... from the Reminders website. */
+    /** rmsms://pair?code=K7MP4QX2 (the set-up page) or rmsms://setup?url=...&anon=...&key=... (older links). */
     private fun handleSetupLink(i: Intent?) {
         val data: Uri = i?.data ?: return
-        if (data.scheme != "rmsms" || data.host != "setup") return
+        if (data.scheme != "rmsms") return
+        if (data.host == "pair") {
+            val code = data.getQueryParameter("code") ?: ""
+            if (code.isBlank()) toast("That link has no connection code in it.") else pairCode(code)
+            return
+        }
+        if (data.host != "setup") return
         val key = data.getQueryParameter("key") ?: ""
         if (!key.startsWith("rmsms_")) { toast("That link has no key in it."); return }
         connect(data.getQueryParameter("url"), data.getQueryParameter("anon"), key)
@@ -158,13 +168,42 @@ class MainActivity : Activity() {
         if (!url.isNullOrBlank() && url.startsWith("https://")) e.putString("url", url)
         if (!anon.isNullOrBlank()) e.putString("anon", anon)
         e.apply()
-        if (::keyBox.isInitialized) keyBox.setText(key)
         Gateway.log(this, "Connected with a new key")
-        GatewayService.stop(this)
-        ui.postDelayed({ GatewayService.start(this) }, 500)
+        restartSending()
         toast("Connected - texts will be sent from this phone.")
         askPermissions()
     }
+
+    /** Swap a connection code for this phone's key (over the internet, so not on the screen's thread). */
+    private fun pairCode(code: String) {
+        toast("Connecting...")
+        val info = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · app ${appVersion()}"
+        Thread {
+            try {
+                val practice = Gateway.pair(this, code, info)
+                runOnUiThread {
+                    Gateway.log(this, "Connected to $practice")
+                    if (::keyBox.isInitialized) keyBox.setText("")
+                    restartSending()
+                    toast("Connected to $practice - its reminder texts will be sent from this phone.")
+                    askPermissions()
+                    refresh()
+                }
+            } catch (e: Exception) {
+                val msg = e.message ?: "Could not connect - check this phone has internet."
+                runOnUiThread { toast(msg); Gateway.log(this, "Could not connect: $msg") }
+            }
+        }.start()
+    }
+
+    private fun restartSending() {
+        GatewayService.stop(this)
+        ui.postDelayed({ GatewayService.start(this) }, 500)
+    }
+
+    private fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (e: Exception) { "" }
 
     // ---------------------------------------------------------------- permissions
 
