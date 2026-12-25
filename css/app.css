@@ -3,7 +3,7 @@
    Made for a reception PC first; works on tablets and phones too.
    ========================================================================== */
 :root {
-    --header: #14213d; --orange: #ff6b35; --orange2: #ff9a3c; --back: #f0f2f5; --popup: #eef3fa;
+    --header: #15223f; --orange: #f36b2c; --orange2: #ff9a3c; --back: #f0f2f5; --popup: #eef3fa;
     --border: #c4cad2; --primary: #27854d; --danger: #c0392b; --warning: #e6911e; --neutral: #606c7c;
     --steel: #4682b4; --text: #282828; --radius: 10px;
 }
@@ -164,7 +164,7 @@ td.preview { max-width: 320px; white-space: nowrap; overflow: hidden; text-overf
 .authwrap { position: relative; width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .authcard { width: 100%; background: #fff; border-radius: 22px; padding: 31px 26px 22px; box-shadow: 0 24px 60px rgba(0,0,0,.35); position: relative; overflow: hidden; }
 .authcard:before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: linear-gradient(90deg, var(--orange), var(--orange2)); }
-.authbrand { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #edf0f4; }
+.authbrand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid #edf0f4; }
 .authicon { width: 56px; height: 56px; border-radius: 14px; box-shadow: 0 4px 12px rgba(20,33,61,.25); }
 .authname { font-size: 1.5em; font-weight: 800; color: var(--header); letter-spacing: -.01em; line-height: 1.1; }
 .authtag { color: var(--neutral); font-size: .92em; margin-top: 2px; }
@@ -270,3 +270,6 @@ ol.steps .btn.big { width: 100%; margin: 6px 0; }
 .check.choice { white-space: normal; align-items: flex-start; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
 .check.choice input { flex: none; margin-top: 1px; }
 .check.choice:has(input:checked) { border-color: var(--primary); background: #eef8f1; }
+
+/* MyRemindersEZ logo on the sign-in card */
+.authlogo { display: block; width: 260px; max-width: 100%; height: auto; }

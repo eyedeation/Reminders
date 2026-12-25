@@ -98,7 +98,7 @@ export function confirmBox(message, yes = 'OK', no = 'Cancel', danger = false) {
         .then(v => v === true);
 }
 
-export function alertBox(message, title = 'Reminders') {
+export function alertBox(message, title = 'MyRemindersEZ') {
     return modal(title, h('p.msg', message), [{ text: 'OK', kind: 'primary', value: true }]).done;
 }
 

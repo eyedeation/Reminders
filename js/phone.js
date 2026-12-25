@@ -54,7 +54,7 @@ function draw() {
     clear(app, h('div.phonewrap',
         h('header.phonehead',
             h('img', { src: 'icon.svg', alt: '' }),
-            h('div', h('h1', 'Set up the text phone'), practice ? h('p', 'for ', h('b', practice)) : h('p', 'Reminders by EyeDeation'))),
+            h('div', h('h1', 'Set up the text phone'), practice ? h('p', 'for ', h('b', practice)) : h('p', 'MyRemindersEZ'))),
         banner(state, practice),
         state === 'connected' ? null : [
             !isAndroid ? onComputer() : null,

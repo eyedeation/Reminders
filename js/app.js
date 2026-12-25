@@ -34,8 +34,8 @@ function authPage(...cardContent) {
         h('div.authwrap',
             h('div.authcard',
                 h('div.authbrand',
-                    h('img.authicon', { src: 'icon.svg', alt: '' }),
-                    h('div', h('div.authname', 'Reminders'), h('div.authtag', 'Recall and appointment reminders by e-mail and text'))),
+                    h('img.authlogo', { src: 'img/myremindersez-logo.svg', alt: 'MyRemindersEZ' }),
+                    h('div.authtag', 'Recall and appointment reminders by e-mail, text and letter')),
                 cardContent),
             h('a.authby', { href: 'https://eyedeation.com', target: '_blank', rel: 'noopener' },
                 h('span', 'by'), h('img', { src: 'img/eyedeation-logo-white.png', alt: 'eyedeation' }),
@@ -213,7 +213,7 @@ function shell() {
         h('header.topbar',
             h('img.logo', { src: 'icon.svg', alt: '' }),
             h('img.plogo', { alt: '', hidden: true }),
-            h('div.title', S.practice.name, h('span.by', ' · Reminders')),
+            h('div.title', S.practice.name, h('span.by', ' · MyRemindersEZ')),
             nav, who),
         content);
     S.content = content;

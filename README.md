@@ -1,4 +1,6 @@
-# Reminders (web) - by EyeDeation
+# MyRemindersEZ (web) - by EyeDeation
+
+**Now called MyRemindersEZ.** The app runs at https://app.myremindersez.com (Netlify app `reminders-eyedeation`; remind.eyedeation.com still works and forwards there). The marketing website is https://myremindersez.com (WordPress on Hostinger, Ipsum theme, the same set-up as MyCafEZ / MyServicEZ / myDeliveriEZ). Logo and icon files are in `MyRemindersEZ brand/`; the website's header, footer, CSS and page HTML are in `MyRemindersEZ website/`. Run `supabase/010_myremindersez.sql` once for the new name in the CRM and the phone set-up e-mail.
 
 A simple reminder system for practices such as dentists, opticians and vets. The practice keeps a list
 of its clients and gives each one reminders: one-off, or repeating (every 6 months, every year...).
@@ -100,8 +102,9 @@ Until this is done, e-mails wait in the Outbox. They're sent once it's set up.
 ### 2b. Texts sent by EyeDeation (The SMS Works)
 
 1. Open an account at https://thesmsworks.co.uk and buy some credit.
-2. In its dashboard, find the **API key** (a long "JWT" token) and copy it.
-3. Supabase → **Edge Functions → Secrets**: add `SMSWORKS_API_KEY` = the key. Paste it exactly as shown.
+2. In its dashboard, **API Key → New Key & Secret**.
+3. Supabase → **Edge Functions → Secrets**: add `SMSWORKS_API_KEY` = the **Key** and `SMSWORKS_API_SECRET` = the
+   **Secret**. The sender makes its own tokens from them, so nothing runs out.
 4. Settings → Send a test → **Text** (on a Tier 2 or 3 practice) to check it works.
 
 Until the key is added, texts for EyeDeation to send wait in the Outbox.

@@ -26,8 +26,10 @@
 //    REMINDERS_FROM          the sending address on a domain verified in Resend,
 //                            e.g. reminders@eyedeation.com
 //    REMINDERS_CRON_SECRET   any long random text; the same text goes in 002_schedule.sql
-//    SMSWORKS_API_KEY        the API key (JWT) from The SMS Works > API Key. Without it, texts
-//                            for EyeDeation to send just wait in the Outbox.
+//    SMSWORKS_API_KEY        The SMS Works > API Key: the "Key" (with SMSWORKS_API_SECRET), or
+//                            on its own the ready-made "JWT" token. Without it, texts for
+//                            EyeDeation to send just wait in the Outbox.
+//    SMSWORKS_API_SECRET     The SMS Works > API Key: the "Secret" (leave out if using the JWT)
 //    SMSWORKS_URL            optional; default https://api.thesmsworks.co.uk/v1/message/send
 //  SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 //
@@ -41,7 +43,9 @@ const RESEND_KEY = Deno.env.get('RESEND_API_KEY') ?? '';
 const FROM = (Deno.env.get('REMINDERS_FROM') ?? '').trim();
 const CRON_SECRET = Deno.env.get('REMINDERS_CRON_SECRET') ?? '';
 const SMS_KEY = (Deno.env.get('SMSWORKS_API_KEY') ?? '').trim();
+const SMS_SECRET = (Deno.env.get('SMSWORKS_API_SECRET') ?? '').trim();
 const SMS_URL = (Deno.env.get('SMSWORKS_URL') ?? '').trim() || 'https://api.thesmsworks.co.uk/v1/message/send';
+const SMS_TOKEN_URL = SMS_URL.replace(/\/message\/send\/?$/, '/auth/token');
 const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -118,9 +122,27 @@ function toIntl(n: string): string {
     return d.replace(/\D/g, '');
 }
 
-// The SMS Works shows the key as a long "JWT" token. It goes in the Authorization header;
-// if the key was pasted without its "JWT " start and is refused, try once with it.
-let smsAuth = SMS_KEY;
+// The SMS Works wants a "JWT" token in the Authorization header. With a key and secret, get one
+// from its /auth/token; with only a key, it is the ready-made JWT. A token it refuses is fetched
+// again once; one without its "JWT " start is tried with it.
+let smsAuth = '';
+
+async function smsToken(fresh = false): Promise<string> {
+    if (smsAuth && !fresh) return smsAuth;
+    if (SMS_SECRET) {
+        const r = await fetch(SMS_TOKEN_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: SMS_KEY, secret: SMS_SECRET }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.token) throw new Error(`The SMS Works refused the key and secret (${r.status}: ${j.message ?? j.error ?? 'no token'})`);
+        smsAuth = String(j.token);
+    } else {
+        smsAuth = SMS_KEY;
+    }
+    return smsAuth;
+}
 
 async function sendText(t: Text): Promise<{ ok: boolean; error?: string; ref?: string }> {
     const to = toIntl(t.to);
@@ -130,10 +152,11 @@ async function sendText(t: Text): Promise<{ ok: boolean; error?: string; ref?: s
         headers: { Authorization: auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ sender: t.sender || 'Reminders', destination: to, content: t.body }),
     });
-    let res = await post(smsAuth);
+    let res = await post(await smsToken());
+    if (res.status === 401 && SMS_SECRET) res = await post(await smsToken(true));        // token ran out
     if (res.status === 401 && !/^(JWT|Bearer) /i.test(smsAuth)) {
-        const res2 = await post('JWT ' + SMS_KEY);
-        if (res2.status !== 401) { smsAuth = 'JWT ' + SMS_KEY; res = res2; }
+        const res2 = await post('JWT ' + smsAuth);
+        if (res2.status !== 401) { smsAuth = 'JWT ' + smsAuth; res = res2; }
     }
     const j = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, ref: String(j.messageid ?? j.messageId ?? j.id ?? '') };
@@ -142,6 +165,8 @@ async function sendText(t: Text): Promise<{ ok: boolean; error?: string; ref?: s
 
 async function sendTexts(practiceId: string | null) {
     if (!SMS_KEY) return { configured: false, sent: 0, failed: 0 };
+    // a key/secret problem: leave the texts waiting rather than fail them all
+    try { await smsToken(); } catch (e) { console.error(e); return { configured: true, sent: 0, failed: 0, error: String((e as Error).message ?? e) }; }
     const { data, error } = await admin.rpc('rm_sms_service_claim', { p_practice: practiceId, p_limit: 100 });
     if (error) throw error;
     let sent = 0, failed = 0;
