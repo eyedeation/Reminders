@@ -1,0 +1,120 @@
+<style>
+.sx{display:grid;grid-template-columns:330px minmax(0,1fr);gap:34px;align-items:start}
+.sx-steps{display:flex;flex-direction:column;gap:4px;counter-reset:sx}
+.sx-step{position:relative;overflow:hidden;display:grid;grid-template-columns:30px 1fr;gap:0 10px;width:100%;text-align:left;background:none;border:0;border-left:4px solid #dfe3ec;padding:9px 12px;font:inherit;font-size:14.5px;line-height:1.4;color:#3b4660;cursor:pointer;border-radius:0 10px 10px 0}
+.sx-step:before{counter-increment:sx;content:counter(sx);grid-row:span 2;width:26px;height:26px;border-radius:50%;background:#e8ebf2;color:#15223f;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.sx-step b{display:block;color:#15223f;font-size:16px}
+.sx-step span{display:none}
+.sx-step.on{border-left-color:#f36b2c;background:#fff4ec}
+.sx-step.on:before{background:#f36b2c;color:#fff}
+.sx-step.on span{display:block}
+.sx-step:after{content:'';position:absolute;left:0;bottom:0;height:3px;width:0;background:#f36b2c}
+.sx.playing .sx-step.on:after{animation:sxBar var(--t,7s) linear both}
+.sx-step:focus-visible,.sx-ctl button:focus-visible,.sx-shot:focus-visible{outline:3px solid #1f5fbf;outline-offset:2px}
+.sx-stage{position:sticky;top:40px}
+.sx-frame{background:#fff;border-radius:14px;box-shadow:0 22px 60px rgb(21 34 63 / .22);overflow:hidden;border:1px solid #dfe3ec}
+.sx-bar{display:flex;align-items:center;gap:7px;padding:9px 12px;background:#eef1f6;border-bottom:1px solid #dfe3ec}
+.sx-bar i{width:11px;height:11px;border-radius:50%;background:#cfd5e1}
+.sx-bar i:nth-child(1){background:#f36b2c}
+.sx-bar em{margin-left:10px;font-style:normal;font-size:12.5px;color:#56617a;background:#fff;border-radius:99px;padding:3px 14px}
+.sx-view{position:relative;aspect-ratio:1600/978;background:#15223f}
+.sx-shot{position:absolute;inset:0;opacity:0;transition:opacity .6s;cursor:zoom-in;border:0;padding:0;background:none}
+.sx-shot.on{opacity:1;z-index:1}
+.sx-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.sx-inset{position:absolute;right:3%;bottom:5%;width:34%;border:5px solid #0b1224;border-radius:8px;box-shadow:0 12px 34px rgb(0 0 0 / .5);opacity:0;transform:translateY(14px);transition:opacity .6s .5s,transform .6s .5s;overflow:hidden;background:#fff}
+.sx-shot.on .sx-inset{opacity:1;transform:none}
+.sx-inset img{height:auto!important}
+.sx-cap{margin-top:14px;min-height:96px}
+.sx-cap h3{margin:0 0 4px;font-size:20px;color:#15223f}
+.sx-cap p{margin:0 0 6px;color:#3b4660;font-size:15.5px}
+.sx-cap ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.sx-cap li{background:#eef1f6;color:#15223f;border-radius:99px;padding:4px 12px;font-size:13px;font-weight:600}
+.sx-ctl{display:flex;gap:8px;align-items:center;margin-top:12px}
+.sx-ctl button{background:#fff;border:1px solid #cfd5e1;border-radius:10px;padding:8px 14px;font:inherit;font-weight:700;color:#15223f;cursor:pointer}
+.sx-ctl .sx-play{background:#15223f;color:#fff;border-color:#15223f;min-width:96px}
+.sx-ctl small{margin-left:auto;color:#56617a;font-size:13px}
+.sx-note{text-align:center;font-size:14px;color:#56617a;margin:30px 0 0!important}
+.sx-zoom{position:fixed;inset:0;z-index:99999;background:rgb(10 16 32 / .9);display:none;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+.sx-zoom.on{display:flex}
+.sx-zoom img{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 20px 60px rgb(0 0 0 / .6)}
+.sx-more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.sx-more div{background:#fff;border-radius:14px;padding:20px;box-shadow:0 6px 24px rgb(21 34 63 / .08)}
+.sx-more h3{margin:0 0 6px;font-size:17px;color:#15223f}
+.sx-more p{margin:0;font-size:15px;color:#3b4660}
+@keyframes sxBar{from{width:0}to{width:100%}}
+@media(max-width:980px){.sx{grid-template-columns:minmax(0,1fr);gap:16px}.sx-stage{position:static;order:-1}.sx-steps{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:4px}.sx-step{flex:none;width:auto;border-left:0;border-bottom:3px solid #dfe3ec;border-radius:10px 10px 0 0;grid-template-columns:26px auto}.sx-step.on{border-bottom-color:#f36b2c}.sx-step span,.sx-step.on span{display:none}.sx-step b{font-size:14px;white-space:nowrap}.sx-more{grid-template-columns:1fr}}
+@media(max-width:600px){.sx-cap h3{font-size:18px}.sx-bar em{display:none}.sx-inset{display:none}}
+@media(prefers-reduced-motion:reduce){.sx *,.sx *:after{animation:none!important;transition:none!important}}
+</style>
+<section class="dm-head"><div class="dm-wrap"><h1>See it in action</h1><p>Real screens from MyRemindersEZ. Follow a practice from choosing its reminders to the letters in the post.</p></div></section>
+<section class="dm-sec"><div class="dm-wrap">
+<div class="sx" id="sx">
+ <div class="sx-steps" role="tablist" aria-label="Steps">
+  <button type="button" class="sx-step on" role="tab"><b>Pick a ready-made set</b><span>Start with the reminders your kind of practice sends.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Bring in your clients</b><span>Import a spreadsheet or add them one by one.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Everything about a client</b><span>Details, reminders and every message sent.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Add a reminder</b><span>Ask them to book, or remind them of an appointment.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>See what is due</b><span>Every reminder coming up, and whether it has gone.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Your own wording</b><span>E-mails and texts that sound like your practice.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Sent for you</b><span>E-mails and texts from your practice's name.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Letters to print</b><span>For clients who would rather have a letter.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Letters that fit the envelope</b><span>Your logo, and the address in the window.</span></button>
+  <button type="button" class="sx-step" role="tab"><b>Your team</b><span>Everyone with their own login.</span></button>
+ </div>
+ <div class="sx-stage">
+  <div class="sx-frame">
+   <div class="sx-bar" aria-hidden="true"><i></i><i></i><i></i><em>MyRemindersEZ · Brookfield Dental Care</em></div>
+   <div class="sx-view">
+    <button type="button" class="sx-shot on" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-ready-made.webp" alt="Choosing the ready-made set of reminders for a dental practice" loading="eager"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-clients.webp" alt="The client list with categories, e-mail, mobile and how each prefers reminders" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-client.webp" alt="A client's page: details, reminders and the messages sent" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-add-reminder.webp" alt="Adding a check-up reminder for a client" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-due-soon.webp" alt="The Due soon screen, with this month's use of e-mails and texts" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-wording.webp" alt="Standard wording for e-mails and texts, with an example" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-outbox.webp" alt="The Outbox: e-mails, texts and letters, waiting and sent" loading="lazy"><span class="sx-inset"><img src="/wp-content/uploads/2026/12/mrz-email.webp" alt="One of the e-mails, as the client receives it" loading="lazy"></span></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-letters.webp" alt="Letters waiting to be printed in the Outbox" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-letter.webp" alt="A printed reminder letter with the practice logo and the address placed for a window envelope" loading="lazy"></button>
+    <button type="button" class="sx-shot" aria-label="Enlarge"><img src="/wp-content/uploads/2026/12/mrz-staff.webp" alt="The Staff screen: practice admins and staff" loading="lazy"></button>
+   </div>
+  </div>
+  <div class="sx-cap" aria-live="polite"><h3></h3><p></p><ul></ul></div>
+  <div class="sx-ctl"><button type="button" class="sx-prev" aria-label="Previous step">◀</button><button type="button" class="sx-play">Play</button><button type="button" class="sx-next" aria-label="Next step">▶</button><small>Click a picture to see it full size</small></div>
+ </div>
+</div>
+<p class="sx-note">Screens from MyRemindersEZ, shown with a made-up dental practice.</p>
+</div></section>
+<section class="dm-sec dm-alt"><div class="dm-wrap">
+<h2 style="text-align:center;margin-top:0">What you need</h2>
+<div class="sx-more">
+ <div><h3>A computer with a web browser</h3><p>Windows, Mac or Chromebook, a tablet, or even your phone. Nothing to install, and everyone at the practice sees the same client list.</p></div>
+ <div><h3>Your client list</h3><p>A spreadsheet from your current system is ideal. Names, addresses, e-mail addresses, mobile numbers and categories all come in.</p></div>
+ <div><h3>A printer, if you send letters</h3><p>Optional. Letters print on plain A4 for window envelopes, and address labels on standard label sheets.</p></div>
+</div>
+</div></section>
+<section class="dm-cta"><div class="dm-wrap"><h2>Ready to stop chasing missed appointments?</h2><p>Add your clients, choose a ready-made set of reminders and let MyRemindersEZ do the rest.</p><div class="dm-actions"><a class="dm-btn" href="/book-a-demo/">Start free trial</a><a class="dm-btn dm-ghost" href="/book-a-demo/">Book a demo</a></div></div></section>
+<div class="sx-zoom" id="sx-zoom" role="dialog" aria-label="Full size picture"><img alt="" src=""></div>
+<script>
+(function(){var r=document.getElementById('sx');if(!r){return}
+var S=[["Pick a ready-made set", "Choose dental, opticians, vets, business or club, and MyRemindersEZ fills in the kinds of reminder, how often they repeat and the wording.", ["Check-ups, hygienist, boosters, eye tests", "Change anything afterwards"]], ["Bring in your clients", "Your whole client list in one place. Search it, filter by category, and see at a glance how each client likes to be reminded.", ["Import from a spreadsheet (CSV)", "Your own categories", "Address labels for any list"]], ["Everything about a client", "One page for each client: contact details, their reminders and when each one goes, and every e-mail, text and letter they have been sent.", ["Postcode fills in the address", "E-mail, text, letter or no reminders"]], ["Add a reminder", "Choose the kind of reminder and the date is filled in for you. MyRemindersEZ tells you exactly when the reminder will be sent.", ["Repeats every few months or years", "Appointments with a time", "Own wording for one client"]], ["See what is due", "Due soon lists every reminder in the weeks ahead, when its message goes and whether it has been sent, with this month's e-mails and texts alongside.", ["Sent each morning at the hour you choose", "Next one set up automatically"]], ["Your own wording", "Write the e-mail and text in your own words. The client's name, the date and your phone number are filled in, and you see an example as you type.", ["Different wording for each kind", "About how many texts each one takes"]], ["Sent for you", "The Outbox shows every message: waiting, sent, or not sent and why. E-mails come from your practice's name and replies go to your inbox.", ["Texts sent for you, or from your own phone", "Nothing lost over the allowance"]], ["Letters to print", "Letters wait in one place until you are ready. Print them all at once, print address labels, and they are marked as sent.", ["Print a whole day's letters at once", "Address labels on standard sheets"]], ["Letters that fit the envelope", "Each letter has your logo and address at the top, and the client's address placed to show through a window envelope.", ["Your own letter templates", "Set the address position to suit your envelopes"]], ["Your team", "Add your receptionists and clinicians. Staff look after clients and reminders; practice admins also change settings and staff.", ["Their own e-mail and password", "Practice admin or staff"]]];
+var q=function(s){return Array.from(r.querySelectorAll(s))},b=q('.sx-step'),p=q('.sx-shot'),cap=r.querySelector('.sx-cap'),play=r.querySelector('.sx-play'),n=0,t=null,on=false,T=7000;
+var z=document.getElementById('sx-zoom'),zi=z.querySelector('img');
+function show(i){n=(i+b.length)%b.length;b.forEach(function(e,k){e.classList.toggle('on',k===n);e.setAttribute('aria-selected',k===n)});p.forEach(function(e,k){e.classList.toggle('on',k===n)});
+var s=S[n];cap.querySelector('h3').textContent=(n+1)+'. '+s[0];cap.querySelector('p').textContent=s[1];var ul=cap.querySelector('ul');ul.innerHTML='';s[2].forEach(function(x){var li=document.createElement('li');li.textContent=x;ul.appendChild(li)});
+var a=b[n];if(a.parentNode.scrollWidth>a.parentNode.clientWidth){a.parentNode.scrollTo({left:a.offsetLeft-20,behavior:'smooth'})}}
+function stop(l){on=false;clearTimeout(t);r.classList.remove('playing');play.textContent=l||'Play'}
+function tick(){if(n===b.length-1){stop('Play again');return}show(n+1);restart()}
+function restart(){r.classList.remove('playing');void r.offsetWidth;r.classList.add('playing');clearTimeout(t);t=setTimeout(tick,T)}
+function start(){on=true;play.textContent='Pause';if(n===b.length-1){show(0)}restart()}
+b.forEach(function(e,k){e.addEventListener('click',function(){stop();show(k)})});
+play.addEventListener('click',function(){on?stop():start()});
+r.querySelector('.sx-prev').addEventListener('click',function(){stop();show(n-1)});
+r.querySelector('.sx-next').addEventListener('click',function(){stop();show(n+1)});
+p.forEach(function(e){e.addEventListener('click',function(){stop();zi.src=e.querySelector('img').src;zi.alt=e.querySelector('img').alt;z.classList.add('on')})});
+z.addEventListener('click',function(){z.classList.remove('on')});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){z.classList.remove('on')}});
+r.style.setProperty('--t',T/1000+'s');show(0);
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){return}
+var seen=new IntersectionObserver(function(x){if(x[0].isIntersecting){seen.disconnect();start()}},{threshold:.3});seen.observe(r.querySelector('.sx-stage'));
+p.forEach(function(e,k){if(k>0){e.querySelectorAll('img').forEach(function(i){i.loading='eager'})}});
+})();
+</script>
